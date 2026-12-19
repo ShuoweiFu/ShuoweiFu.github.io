@@ -121,11 +121,11 @@ export interface HardwareInfo {
 export const VERTEX_SHADER: string
 export const FRAGMENT_SHADER: string
 export const BLUR_FRAGMENT_SHADER: string
-export function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader
+export function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader
 export function createLiquidCanvas(options?: RendererOptions): LiquidRenderer | null
 export function createWebGpuCanvas(options?: RendererOptions): LiquidRenderer | null
 export function createRenderer(options?: RendererOptions): Promise<LiquidRenderer | null>
-export function createUpscaler(gl: WebGLRenderingContext): Upscaler
+export function createUpscaler(gl: WebGL2RenderingContext): Upscaler
 export function measureInk(source: CanvasImageSource, sizeHint?: number): InkSample | null
 export function frameFromVideo(url: string): Promise<HTMLCanvasElement>
 export function createLiveWallpaper(url: string, kind: string): { dispose(): void; ready: Promise<boolean>; element?: HTMLElement }
