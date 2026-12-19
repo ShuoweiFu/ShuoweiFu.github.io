@@ -4,6 +4,8 @@ DSH-Theme-Engine（`dsh-theme-engine`）的 GitHub Pages 官方网站：Vite + R
 
 > 事实来源：`D:\Deepseek\DSH-Theme-Engine` 仓库的 `README.md`、`docs/DETAIL.md`、`package.json`、`index.js`、`host/*.js`、`client/src/*.js`、`locale/*.json`、`tests/*.mjs` 与 git tag。网站上的版本号、tag 时间线与源码路径都来自该仓库；实时模拟与原理实验中的数值全部由前端生成并明确标注「模拟演示 / Simulated」。
 
+> 线上地址：<https://shuoweifu.github.io/dsh-theme-engine/> · 仓库：<https://github.com/ShuoweiFu/ShuoweiFu.github.io>
+
 ## 运行
 
 要求 Node.js ≥ 20（CI 使用 Node 22）。
@@ -99,26 +101,40 @@ E2E 使用 `npm run dev -- --port 5173` 启动（`reuseExistingServer` 在本地
 
 ## 部署到 GitHub Pages
 
-工作流 `.github/workflows/deploy-pages.yml` 已准备好：Node 22 → `npm ci` → `npm run build` → `actions/upload-pages-artifact`（`./dist`）→ `actions/deploy-pages`。
+- **线上地址**：<https://shuoweifu.github.io/dsh-theme-engine/>
+- **开源仓库（源码 + 工作流）**：<https://github.com/ShuoweiFu/ShuoweiFu.github.io>（GitHub 用户站点仓库 `ShuoweiFu.github.io`）
 
-1. 在 GitHub 新建仓库（例如 `DSH-Theme-Engine` 或 `dsh-theme-engine-site`），把本目录作为独立仓库推送：
+### 为什么是 `ShuoweiFu.github.io` 仓库里的 `dsh-theme-engine/` 子目录
 
-   ```powershell
-   cd D:\Deepseek\dsh-theme-engine-site
-   git init
-   git add -A
-   git commit -m "feat: DSH Theme Engine official site"
-   git branch -M main
-   git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-   git push -u origin main
-   ```
+GitHub Pages 项目站点的路径必须与仓库名完全一致（区分大小写）；账号下已有插件仓库 `DSH-Theme-Engine`，GitHub 不允许再建只差大小写的 `dsh-theme-engine` 仓库，也不应为了放官网去改动插件仓库。所以改用用户站点仓库 `ShuoweiFu.github.io`（根地址 `https://shuoweifu.github.io/`），把官网构建产物放在它的 `dsh-theme-engine/` 子目录下，地址就是 <https://shuoweifu.github.io/dsh-theme-engine/>。根地址是一个保留 hash 路由的跳转页。
 
-   （本文档不替你执行 `git push`，也不改动 DSH-Theme-Engine 插件仓库。）
-2. 打开仓库 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
-3. 推送 `main` 后工作流自动运行；完成后站点地址形如 `https://<你的用户名>.github.io/<仓库名>/`。
-4. `public/.nojekyll` 已包含；站点使用 `HashRouter`（`#/docs` 这类地址），刷新任意页面不会 404。
-5. 关于 `base`：`vite.config.ts` 使用 `base: './'`，资源用相对路径加载，因此放在 `https://<user>.github.io/DSH-Theme-Engine/`、`https://<user>.github.io/` 或自定义域名下都无需改动；若改用根路径绝对 `base`（如 `/DSH-Theme-Engine/`），放到独立仓库或改名后需要同步修改 `vite.config.ts` 的 `base` 并重新构建。
-6. 若想放到独立仓库，唯一需要留意的是仓库名与 `base` 的对应关系（当前 `'./'` 无需改）；`src/data/plugin-meta.json` 已提交，CI 无需访问插件仓库。
+### 构建产物布局
+
+`npm run build` 先用 `prebuild` 清空 `dist/`，再执行 `tsc -b`、`vite build`（`outDir: dist/dsh-theme-engine`，`base: './'`）与 `scripts/postbuild.mjs`：
+
+```text
+dist/
+├─ index.html            根跳转页 → ./dsh-theme-engine/（保留 #/ 路由）
+├─ .nojekyll
+└─ dsh-theme-engine/     Vite 产物（index.html、assets/、favicon.svg、.nojekyll）
+```
+
+工作流 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) 在 push `main` 时用 Node 22 执行 `npm ci && npm run build`，把整个 `./dist` 作为 Pages artifact 上传并部署（Pages 的 Source 已在仓库 **Settings → Pages → Build and deployment** 设为 **GitHub Actions**，`build_type: workflow`，强制 HTTPS）。
+
+### 如何更新线上站点
+
+```powershell
+cd D:\Deepseek\dsh-theme-engine-site
+git add -A
+git commit -m "update site"
+git push origin main
+```
+
+- 本目录的 `origin` 指向 `https://github.com/ShuoweiFu/ShuoweiFu.github.io.git`，推送后 Actions 自动重新构建并部署。
+- 本机若因 Steam++ 加速器（`hosts` 把 `github.com` 指向 `127.0.0.1`）导致 `git push` 报 OpenSSL 证书错误，可执行 `git -c http.sslBackend=schannel push`；本仓库的本地配置已写入 `http.sslBackend=schannel`。
+- `src/data/plugin-meta.json` 已随仓库提交，CI 不需要旁边的插件仓库；插件发新版本后在本地运行 `npm run sync:plugin` 再提交即可。
+- `vite.config.ts` 使用 `base: './'`，资源用相对路径加载，放在 `/dsh-theme-engine/` 子目录下无需改 `base`；若改用绝对路径则应设为 `/dsh-theme-engine/`。若以后想把站点挪到用户站点根路径，把 `outDir` 改回 `dist` 并去掉根跳转页即可。
+- 站点使用 Hash 路由（`#/docs` 等），刷新任意页面不会 404。
 
 ## 已知限制
 

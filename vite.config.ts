@@ -20,7 +20,8 @@ function pluginMetaPlugin(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Relative base keeps every asset reachable under /DSH-Theme-Engine/ or any sub-path.
+  // Relative base keeps every asset reachable under the user-site sub-path
+  // https://shuoweifu.github.io/dsh-theme-engine/ (or any other sub-path).
   base: './',
   plugins: [react(), tailwindcss(), pluginMetaPlugin()],
   resolve: {
@@ -31,6 +32,10 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 900,
+    // Nested under dist/ so scripts/postbuild.mjs can add the root redirect
+    // page and .nojekyll next to it; uploaded as one Pages artifact.
+    outDir: 'dist/dsh-theme-engine',
+    emptyOutDir: true,
   },
   optimizeDeps: {
     include: ['motion/react', 'recharts', 'sonner'],
