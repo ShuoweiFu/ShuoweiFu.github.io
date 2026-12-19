@@ -9,7 +9,7 @@
 | 路由 | 页面 | 内容 |
 | --- | --- | --- |
 | `#/` | 首页 | 定位、它解决什么问题、8 项核心能力、三类壁纸项目处理、三段接入代码、与 elysia395 对比摘要、三步上手、运行环境 |
-| `#/demo` | 交互演示 | **前端模拟**：模拟库网格（10 项：视频 / 场景 / 网页 / 应用）+ 搜索与类型筛选、按插件 `uFit / uPan / uFlip` UV 公式实时重绘的预览画布、完整属性面板（对齐 / 位置 / 翻转 / 倍速 / 音量 / 静音 / 恢复默认）、预设保存（≤24 条）与 JSON 导入导出；开发者模式追加操作 / 守卫日志、state JSON、模拟 `/we` 与 `/wwgl/manifest` 响应 |
+| `#/demo` | 交互演示 | **联动本机 + 本地缓存 + 模拟示例**：① 连接本机 `DSH-Wallpaper-Engine` 示例宿主（`npm run host` → `http://127.0.0.1:8787/wallpaper-engine`，CORS 已开启），读取真实 WE 库，视频 `/media` Range 流、场景 WebWallGL 实时渲染、网页 `/web/open` 沙箱镜像、真实 `POST /we/apply` 切换壁纸；② 自定义上传视频 / 网页（单 HTML 或文件夹）/ 场景（scene.pkg 或 scene.json 文件夹），写入本机 IndexedDB（`dsh-we-local`）刷新后仍在，网页与场景经 Service Worker `./__local/` 虚拟路径提供（场景由真实 WebWallGL 渲染）；③ 模拟示例保留并标注 Simulated；属性面板、预设与 JSON 导入导出全部可用 |
 | `#/compare` | 对比 elysia395 | 与 [elysia395/dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine) 的 12 维度逐项对比表（来源、形态、视频 / 网页 / 场景处理、玻璃 / 外观、额外装饰、壁纸库、音频、与 Theme Engine 的关系、许可）以及本仓库明确不做的部分 |
 | `#/features` | 特性与架构 | 可点击管线图（扫描 → 状态 → 分流 → 内容管线 → 属性 / 应用）、可筛选特性矩阵（用户 / 开发者列）、三类项目处理表、WebWallGL 支持范围与边界、属性参数表、18 条宿主路由表、硬上限与 6 条安全约束；开发者模式追加模块与提取来源映射 |
 | `#/docs` | 技术文档 | 快速开始、宿主路由、三类壁纸项目、网页壁纸沙箱、WebWallGL、属性 / 预设 / 本地媒体、elysia395 兼容、架构与提取映射（dev）、开发者附录（devOnly：响应示例、preflight 报告、WWGL Player 选项）、FAQ |

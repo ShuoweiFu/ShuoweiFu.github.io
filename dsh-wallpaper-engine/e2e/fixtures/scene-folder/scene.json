@@ -1,0 +1,6 @@
+{
+  "title": "Fixture Loose Scene",
+  "general": { "orthogonalprojection": { "width": 1280, "height": 720 } },
+  "camera": { "center": "0 0 0", "eye": "0 0 100", "up": "0 1 0" },
+  "objects": []
+}

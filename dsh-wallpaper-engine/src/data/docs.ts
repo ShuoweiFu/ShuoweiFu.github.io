@@ -80,6 +80,13 @@ console.log(state.installed, state.current?.title, state.items.length);`,
       },
       {
         kind: "callout",
+        tone: "warn",
+        title: "交互演示如何联动本机 / 上传本地壁纸",
+        text:
+          "站点的 `#/demo` 提供两条真实链路：① 在本机运行 `DSH-Wallpaper-Engine` 的 `npm run host`（默认 `http://127.0.0.1:8787/wallpaper-engine`，宿主返回 CORS 头并应答 OPTIONS），在页面「连接本机 Wallpaper Engine」点连接即可读取真实 WE 库、预览视频 / WebWallGL 场景 / 网页沙箱镜像，并真实调用 `POST /we/apply`；② 直接上传视频、网页（单 HTML 或文件夹）、场景（scene.pkg 或含 scene.json 的文件夹），文件写入本机浏览器 IndexedDB（`dsh-we-local`）刷新后仍在，网页与场景通过 Service Worker 的 `./__local/` 虚拟路径由真实 WebWallGL 引擎加载。浏览器出于安全不能直接读取本机 Steam / 磁盘，所以本机联动需要这个本地宿主。",
+      },
+      {
+        kind: "callout",
         tone: "info",
         title: "默认前缀",
         text:

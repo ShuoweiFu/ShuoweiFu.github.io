@@ -1,5 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Box, Check, Download, Film, Globe, Monitor, Pause, Play, RotateCcw, Save, Search, Trash2, Upload } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  Box,
+  Check,
+  Download,
+  FileUp,
+  Film,
+  FolderUp,
+  Globe,
+  HardDrive,
+  Monitor,
+  Pause,
+  Play,
+  Plug,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  Unplug,
+  Upload,
+  Video,
+} from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -8,12 +28,32 @@ import { Switch } from "@/components/ui/switch"
 import { CodeBlock } from "@/components/common/CodeBlock"
 import { Segmented } from "@/components/common/Segmented"
 import { paintWallpaper, type WallpaperId } from "./wallpapers"
+import {
+  deleteUpload,
+  fileKey,
+  formatBytes,
+  getStoredFile,
+  listUploads,
+  loadWwgl,
+  localVirtualUrl,
+  makeUploadId,
+  mimeForPath,
+  parseScenePkg,
+  putPackage,
+  putStoredFile,
+  putUpload,
+  registerLocalServiceWorker,
+  type LocalUpload,
+  type PackageEntry,
+} from "@/lib/local-media"
 import { useMode } from "@/lib/mode"
 import { cn } from "@/lib/utils"
 
 type DemoType = "video" | "scene" | "web" | "app"
+type SourceId = "demo" | "bridge" | "local"
 type FitId = "cover" | "contain" | "stretch" | "pixel"
 type FilterId = "all" | DemoType
+type RenderMode = "sim" | "video" | "image" | "web" | "scene"
 
 interface DemoItem {
   id: string
@@ -47,6 +87,44 @@ interface LogLine {
   text: string
 }
 
+interface BridgeItem {
+  id: string
+  title: string
+  type: string
+  file: string
+  filePath: string
+  dir?: string
+  preview?: string
+  tags?: string[]
+  size?: number
+}
+
+interface BridgeState {
+  status: "disconnected" | "connecting" | "connected" | "error"
+  baseUrl: string
+  installed?: boolean
+  running?: boolean
+  items: BridgeItem[]
+  current?: BridgeItem | null
+  error?: string
+}
+
+interface LibEntry {
+  key: string
+  source: SourceId
+  id: string
+  title: string
+  type: DemoType
+  file: string
+  sizeLabel: string
+  tags: string[]
+  wallpaper?: Exclude<WallpaperId, "upload">
+  thumb?: string
+  dir?: string
+  filePath?: string
+  upload?: LocalUpload
+}
+
 const DEFAULT_WP: WpProps = {
   fit: "cover",
   panX: 50,
@@ -58,6 +136,7 @@ const DEFAULT_WP: WpProps = {
   muted: true,
 }
 const MAX_PRESETS = 24
+const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8787/wallpaper-engine"
 
 const ITEMS: DemoItem[] = [
   { id: "2481001", title: "极光 · 蓝调", type: "video", wallpaper: "aurora", tags: ["Abstract", "4K"], file: "loop.mp4", size: "24.1 MB" },
@@ -72,24 +151,30 @@ const ITEMS: DemoItem[] = [
   { id: "2481010", title: "极光桌面", type: "video", wallpaper: "aurora", tags: ["Abstract", "Desktop"], file: "desk.mp4", size: "31.5 MB" },
 ]
 
-const TYPE_META: Record<DemoType, { label: string; cls: string; icon: typeof Film; mode: string }> = {
-  video: { label: "视频 video", cls: "border-accent/40 bg-accent/10 text-accent-text", icon: Film, mode: "Range 媒体流 · streamFile() 206" },
-  scene: { label: "场景 scene", cls: "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300", icon: Box, mode: "WebWallGL 精简子集 · /wwgl/manifest" },
-  web: { label: "网页 web", cls: "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", icon: Globe, mode: "opaque-origin 沙箱 · /web/open" },
-  app: { label: "应用 app", cls: "border-border bg-secondary text-muted-foreground", icon: Monitor, mode: "仅预览图 · 无法直接应用" },
+const TYPE_META: Record<DemoType, { label: string; cls: string; icon: typeof Film }> = {
+  video: { label: "视频 video", cls: "border-accent/40 bg-accent/10 text-accent-text", icon: Film },
+  scene: { label: "场景 scene", cls: "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300", icon: Box },
+  web: { label: "网页 web", cls: "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", icon: Globe },
+  app: { label: "应用 app", cls: "border-border bg-secondary text-muted-foreground", icon: Monitor },
 }
 
 const FIT_IDS: FitId[] = ["cover", "contain", "stretch", "pixel"]
+
+function mapBridgeType(type: string): DemoType {
+  if (type === "video") return "video"
+  if (type === "scene") return "scene"
+  if (type === "web") return "web"
+  return "app"
+}
 
 function sanitizeWp(raw: unknown): WpProps | null {
   if (!raw || typeof raw !== "object") return null
   const value = raw as Record<string, unknown>
   const out: WpProps = { ...DEFAULT_WP }
   if (typeof value.fit === "string" && FIT_IDS.includes(value.fit as FitId)) out.fit = value.fit as FitId
-  const num = (key: keyof WpProps, min: number, max: number, fallback: number) => {
-    const n = Number(value[key as string])
-    if (Number.isFinite(n)) (out[key as keyof WpProps] as number) = Math.min(max, Math.max(min, n))
-    else (out[key as keyof WpProps] as number) = fallback
+  const num = (key: "panX" | "panY" | "rate" | "volume", min: number, max: number, fallback: number) => {
+    const n = Number(value[key])
+    out[key] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
   }
   num("panX", 0, 100, out.panX)
   num("panY", 0, 100, out.panY)
@@ -101,7 +186,6 @@ function sanitizeWp(raw: unknown): WpProps | null {
   return out
 }
 
-/** Normalise either { wp: {...} } or a bare parameter object (matches the host preset import). */
 function parsePresetImport(text: string): WpProps | null {
   try {
     const parsed = JSON.parse(text)
@@ -110,6 +194,11 @@ function parsePresetImport(text: string): WpProps | null {
   } catch {
     return null
   }
+}
+
+function errorText(error: unknown): string {
+  const value = error as { message?: string } | null
+  return String(value?.message ?? error ?? "未知错误")
 }
 
 function RangeField({
@@ -155,8 +244,9 @@ function RangeField({
 
 export function PlaygroundView() {
   const { isDev } = useMode()
-  const [selectedId, setSelectedId] = useState("2481001")
-  const [appliedId, setAppliedId] = useState("2481001")
+  const [selectedKey, setSelectedKey] = useState("demo:2481001")
+  const [appliedKey, setAppliedKey] = useState("demo:2481001")
+  const [sourceTab, setSourceTab] = useState<SourceId>("demo")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<FilterId>("all")
   const [wp, setWp] = useState<WpProps>(DEFAULT_WP)
@@ -168,16 +258,30 @@ export function PlaygroundView() {
   const [logs, setLogs] = useState<LogLine[]>([])
   const logId = useRef(0)
 
+  // Local bridge (DSH-Wallpaper-Engine host) + browser-cached uploads.
+  const [bridgeUrl, setBridgeUrl] = useState(DEFAULT_BRIDGE_URL)
+  const [bridge, setBridge] = useState<BridgeState>({ status: "disconnected", baseUrl: "", items: [] })
+  const [uploads, setUploads] = useState<LocalUpload[]>([])
+  const [localVideoUrl, setLocalVideoUrl] = useState("")
+  const [bridgeWebUrl, setBridgeWebUrl] = useState("")
+  const [localWebUrl, setLocalWebUrl] = useState("")
+  const [sceneStatus, setSceneStatus] = useState("")
+  const [sceneError, setSceneError] = useState("")
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const sceneHostRef = useRef<HTMLDivElement | null>(null)
+  const playerRef = useRef<{ dispose?: () => void; setPaused?: (value: boolean) => void } | null>(null)
+  const videoInputRef = useRef<HTMLInputElement | null>(null)
+  const webFileInputRef = useRef<HTMLInputElement | null>(null)
+  const webDirInputRef = useRef<HTMLInputElement | null>(null)
+  const scenePkgInputRef = useRef<HTMLInputElement | null>(null)
+  const sceneDirInputRef = useRef<HTMLInputElement | null>(null)
+
   const wpRef = useRef(wp)
   wpRef.current = wp
   const playingRef = useRef(playing)
   playingRef.current = playing
-
-  const selected = ITEMS.find((item) => item.id === selectedId) ?? ITEMS[0]
-  const selectedRef = useRef(selected)
-  selectedRef.current = selected
-  const applied = ITEMS.find((item) => item.id === appliedId) ?? null
 
   const pushLog = useCallback((tone: LogLine["tone"], text: string) => {
     logId.current += 1
@@ -188,6 +292,16 @@ export function PlaygroundView() {
   const updateWp = useCallback(<K extends keyof WpProps>(key: K, value: WpProps[K]) => {
     setWp((prev) => ({ ...prev, [key]: value }))
   }, [])
+
+  const refreshUploads = useCallback(async () => {
+    const list = await listUploads()
+    setUploads(list)
+    return list
+  }, [])
+
+  useEffect(() => {
+    void refreshUploads()
+  }, [refreshUploads])
 
   /* ───────── thumbnail data URLs from the shared procedural painters ───────── */
   const thumbUrls = useMemo(() => {
@@ -204,21 +318,98 @@ export function PlaygroundView() {
     return map
   }, [])
 
+  /* ───────── unified library entries: demo + bridge (real WE) + local uploads ───────── */
+  const entries = useMemo<LibEntry[]>(() => {
+    const demo: LibEntry[] = ITEMS.map((item) => ({
+      key: `demo:${item.id}`,
+      source: "demo",
+      id: item.id,
+      title: item.title,
+      type: item.type,
+      file: item.file,
+      sizeLabel: item.size,
+      tags: item.tags,
+      wallpaper: item.wallpaper,
+      thumb: thumbUrls[item.wallpaper],
+    }))
+    const bridgeEntries: LibEntry[] = bridge.items.map((item) => ({
+      key: `bridge:${item.id}`,
+      source: "bridge",
+      id: item.id,
+      title: item.title,
+      type: mapBridgeType(item.type),
+      file: item.file,
+      sizeLabel: typeof item.size === "number" ? formatBytes(item.size) : "—",
+      tags: item.tags ?? [],
+      thumb: `${bridge.baseUrl}/we/preview?id=${encodeURIComponent(item.id)}`,
+      dir: item.dir,
+      filePath: item.filePath,
+    }))
+    const localEntries: LibEntry[] = uploads.map((upload) => ({
+      key: `local:${upload.id}`,
+      source: "local",
+      id: upload.id,
+      title: upload.sceneTitle ? `${upload.sceneTitle} · ${upload.name}` : upload.name,
+      type: upload.kind,
+      file: upload.name,
+      sizeLabel: `${formatBytes(upload.size)} · ${upload.files} 文件`,
+      tags: ["本地缓存"],
+      upload,
+    }))
+    return [...demo, ...bridgeEntries, ...localEntries]
+  }, [bridge.baseUrl, bridge.items, thumbUrls, uploads])
+
+  const selected = useMemo(
+    () => entries.find((entry) => entry.key === selectedKey) ?? entries[0],
+    [entries, selectedKey],
+  )
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const applied = useMemo(() => entries.find((entry) => entry.key === appliedKey) ?? null, [appliedKey, entries])
+
+  // Keep the selection valid when bridge items / uploads change.
+  useEffect(() => {
+    if (!entries.some((entry) => entry.key === selectedKey)) setSelectedKey(entries[0]?.key ?? "")
+  }, [entries, selectedKey])
+
+  const renderMode: RenderMode = useMemo(() => {
+    if (!selected) return "sim"
+    if (selected.source === "demo") return "sim"
+    if (selected.type === "video") return "video"
+    if (selected.type === "scene") return "scene"
+    if (selected.type === "web") return "web"
+    return "image"
+  }, [selected])
+
+  const meta = TYPE_META[selected.type]
+  const TypeIcon = meta.icon
+
+  const sourceCounts = useMemo(
+    () => ({
+      demo: entries.filter((entry) => entry.source === "demo").length,
+      bridge: entries.filter((entry) => entry.source === "bridge").length,
+      local: entries.filter((entry) => entry.source === "local").length,
+    }),
+    [entries],
+  )
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return ITEMS.filter((item) => {
-      if (filter !== "all" && item.type !== filter) return false
+    return entries.filter((entry) => {
+      if (entry.source !== sourceTab) return false
+      if (filter !== "all" && entry.type !== filter) return false
       if (!q) return true
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.id.includes(q) ||
-        item.tags.some((tag) => tag.toLowerCase().includes(q)) ||
-        item.type.includes(q)
+        entry.title.toLowerCase().includes(q) ||
+        entry.id.includes(q) ||
+        entry.file.toLowerCase().includes(q) ||
+        entry.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+        entry.type.includes(q)
       )
     })
-  }, [filter, query])
+  }, [entries, filter, query, sourceTab])
 
-  /* ───────── live preview: UV mapping follows the plugin's fit / pan / flip semantics ───────── */
+  /* ───────── simulated preview canvas: UV mapping follows uFit / uPan / uFlip ───────── */
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -247,10 +438,11 @@ export function PlaygroundView() {
       const dt = Math.min(0.2, (now - last) / 1000)
       last = now
       lastPaint = now
+      const item = selectedRef.current
+      if (!item || item.source !== "demo" || !item.wallpaper) return
       const current = wpRef.current
       if (playingRef.current) phase += dt * current.rate
       const { w: W, h: H, dpr } = measure()
-      const item = selectedRef.current
       const tex = paintWallpaper(item.wallpaper)
       const TW = tex.width
       const TH = tex.height
@@ -267,10 +459,9 @@ export function PlaygroundView() {
         fsx = W / (TW * k)
         fsy = H / (TH * k)
       }
-      // stretch & pixel: fitScale = (1,1); pixel additionally disables smoothing.
       const panX = current.panX / 100
       const panY = current.panY / 100
-      // uv = (screenUv - pan) * fitScale + 0.5  →  inverse: screen = (uv - 0.5)/fitScale + pan
+      // uv = (screenUv - pan) * fitScale + 0.5  →  screen = (uv - 0.5)/fitScale + pan
       const sx = (W * (current.flipX ? -1 : 1)) / (TW * fsx)
       const tx = (W * ((current.flipX ? 1 : 0) - 0.5)) / fsx + W * panX
       const sy = (H * (current.flipY ? -1 : 1)) / (TH * fsy)
@@ -298,10 +489,9 @@ export function PlaygroundView() {
         ctx.fillRect(0, 0, W, H)
       }
       if (item.type === "scene") {
-        // A few drifting particles stand in for the WebWallGL particle pass.
         for (let i = 0; i < 28; i += 1) {
           const px = ((i * 97.13 + phase * (8 + (i % 5) * 3)) % (W + 20)) - 10
-          const py = ((i * 53.7 - phase * (6 + (i % 3) * 4)) % (H + 20) + (H + 20)) % (H + 20) - 10
+          const py = (((i * 53.7 - phase * (6 + (i % 3) * 4)) % (H + 20)) + (H + 20)) % (H + 20) - 10
           ctx.fillStyle = `rgba(253,224,138,${0.25 + (i % 4) * 0.08})`
           ctx.beginPath()
           ctx.arc(px, py, 1.2 + (i % 3) * 0.8, 0, Math.PI * 2)
@@ -311,7 +501,6 @@ export function PlaygroundView() {
     }
     raf = requestAnimationFrame(draw)
     const ro = new ResizeObserver(() => {
-      // Size is re-read every draw; observe only so resizing repaints promptly.
       lastPaint = 0
     })
     ro.observe(canvas)
@@ -321,19 +510,457 @@ export function PlaygroundView() {
     }
   }, [])
 
-  /* ───────── actions ───────── */
-  const applySelected = () => {
-    const meta = TYPE_META[selected.type]
-    if (selected.type === "app") {
-      pushLog("warn", `applyWeWallpaper(${selected.id}) 跳过：app 项目只能以预览图展示`)
-      toast.info("应用（app）项目只能以预览图展示，无法直接应用")
+  /* ───────── local uploaded video: load blob from IndexedDB into a Blob URL ───────── */
+  useEffect(() => {
+    if (renderMode !== "video" || selected?.source !== "local" || !selected.upload) {
+      setLocalVideoUrl("")
       return
     }
-    setAppliedId(selected.id)
-    pushLog("ok", `POST /we/apply { id: "${selected.id}" } → 模拟切换「${selected.title}」· ${meta.mode}`)
-    toast.success(`已应用（模拟）：${selected.title}`)
+    let alive = true
+    let objectUrl = ""
+    getStoredFile(selected.id, "video")
+      .then((stored) => {
+        if (!alive || !stored) return
+        objectUrl = URL.createObjectURL(stored.blob)
+        setLocalVideoUrl(objectUrl)
+      })
+      .catch((error) => {
+        if (alive) pushLog("warn", `读取本地视频缓存失败：${errorText(error)}`)
+      })
+    return () => {
+      alive = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      setLocalVideoUrl("")
+    }
+  }, [renderMode, selected?.id, selected?.source, selected?.upload, pushLog])
+
+  const videoSrc =
+    renderMode === "video"
+      ? selected.source === "local"
+        ? localVideoUrl
+        : selected.source === "bridge" && selected.filePath
+          ? `${bridge.baseUrl}/media?path=${encodeURIComponent(selected.filePath)}`
+          : ""
+      : ""
+
+  // Keep the <video> element in sync with the property panel.
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.playbackRate = wp.rate
+    video.volume = Math.min(1, Math.max(0, wp.volume))
+    video.muted = wp.muted
+    if (playing) {
+      void video.play().catch(() => {})
+    } else {
+      video.pause()
+    }
+  }, [playing, wp.rate, wp.volume, wp.muted, videoSrc])
+
+  /* ───────── bridge web wallpaper: ask the local host to mirror the folder ───────── */
+  useEffect(() => {
+    if (renderMode !== "web" || selected?.source !== "bridge" || !selected.dir) {
+      setBridgeWebUrl("")
+      return
+    }
+    let alive = true
+    setBridgeWebUrl("")
+    fetch(`${bridge.baseUrl}/web/open?dir=${encodeURIComponent(selected.dir)}`, { cache: "no-store" })
+      .then((response) => response.json())
+      .then((data: { ok?: boolean; url?: string; error?: string }) => {
+        if (!alive) return
+        if (!data?.ok) throw new Error(data?.error || "open failed")
+        const url = new URL(data.url || "/web/index.html", `${bridge.baseUrl}/`).href
+        setBridgeWebUrl(url)
+        pushLog("info", `/web/open → ${url}`)
+      })
+      .catch((error) => {
+        if (!alive) return
+        setBridgeWebUrl("")
+        pushLog("warn", `本机网页壁纸打开失败：${errorText(error)}`)
+      })
+    return () => {
+      alive = false
+    }
+  }, [renderMode, selected?.key, selected?.source, selected?.id, selected?.dir, bridge.baseUrl, pushLog])
+
+  /* ───────── local uploaded web wallpaper: cached files via Service Worker ───────── */
+  useEffect(() => {
+    if (renderMode !== "web" || selected?.source !== "local" || !selected.upload) {
+      setLocalWebUrl("")
+      return
+    }
+    let alive = true
+    registerLocalServiceWorker()
+      .then(async (reg) => {
+        if (!alive) return
+        if (!reg) throw new Error("Service Worker 不可用")
+        const virtual = localVirtualUrl(`web/${selected.id}/index.html`)
+        // Wait until the worker actually intercepts the virtual path before
+        // pointing the iframe at it (otherwise the first navigation can race
+        // activation and fall through to the host's 404/SPA fallback page).
+        for (let attempt = 0; attempt < 30 && alive; attempt += 1) {
+          const probe = await fetch(virtual, { cache: "no-store" }).catch(() => null)
+          if (probe && probe.headers.get("x-we-local") === "1") break
+          await new Promise((resolve) => window.setTimeout(resolve, 100))
+        }
+        if (alive) setLocalWebUrl(virtual)
+      })
+      .catch((error) => {
+        if (alive) pushLog("warn", `本地网页壁纸加载失败：${errorText(error)}`)
+      })
+    return () => {
+      alive = false
+      setLocalWebUrl("")
+    }
+  }, [renderMode, selected?.id, selected?.source, selected?.upload, pushLog])
+
+  const webSrc = renderMode === "web" ? (selected.source === "bridge" ? bridgeWebUrl : localWebUrl) : ""
+
+  /* ───────── scene wallpapers: real WebWallGL Player (local bridge or cached upload) ───────── */
+  useEffect(() => {
+    if (renderMode !== "scene" || !selected) return
+    let disposed = false
+    const host = sceneHostRef.current
+    if (!host) return
+    setSceneError("")
+    setSceneStatus("loading")
+    const entry = selected
+    const run = async () => {
+      try {
+        let apiBase = ""
+        let sceneId = entry.id
+        if (entry.source === "bridge") {
+          apiBase = bridge.baseUrl
+        } else if (entry.source === "local") {
+          const reg = await registerLocalServiceWorker()
+          if (!reg) throw new Error("Service Worker 不可用，无法读取本地场景缓存")
+          apiBase = localVirtualUrl(`package/${entry.id}`)
+          sceneId = "local"
+        } else {
+          return
+        }
+        const WWGL = await loadWwgl()
+        if (disposed) return
+        const container = sceneHostRef.current
+        if (!container) return
+        container.replaceChildren()
+        if (!WWGL.createPlayer) throw new Error("WebWallGL Player 不可用")
+        const player = WWGL.createPlayer(container, {
+          apiBase,
+          maxDpr: 1.5,
+          maxPixels: 1600 * 900,
+          maxSide: 1600,
+          targetFps: 60,
+          autoQuality: true,
+          pauseWhenHidden: true,
+          pauseOffscreen: false,
+          preserveDrawingBuffer: true,
+          scripts: true,
+          msaa: 1,
+        }) as {
+          load(sceneId: string): Promise<unknown>
+          on(type: string, fn: (value: unknown) => void): void
+          dispose(): void
+          setPaused?(value: boolean): void
+        }
+        playerRef.current = player
+        player.on("state", (raw) => {
+          if (disposed) return
+          const state = raw as {
+            phase?: string
+            width?: number
+            height?: number
+            error?: unknown
+            diagnostics?: { unsupported?: string[] }
+          }
+          if (state.phase === "ready") {
+            setSceneStatus(`ready · ${state.width ?? "?"}×${state.height ?? "?"}`)
+            const unsupported = state.diagnostics?.unsupported ?? []
+            pushLog(
+              "ok",
+              `WebWallGL ready · ${entry.title} · ${state.width}×${state.height}${unsupported.length ? ` · unsupported ${unsupported.length}` : ""}`,
+            )
+            for (const note of unsupported.slice(0, 4)) pushLog("warn", `unsupported: ${note}`)
+          } else if (state.phase === "error") {
+            const message = errorText(state.error)
+            setSceneError(message)
+            setSceneStatus("error")
+            pushLog("warn", `WebWallGL error: ${message}`)
+          } else if (state.phase) {
+            setSceneStatus(state.phase)
+          }
+        })
+        player.on("error", (raw) => {
+          if (disposed) return
+          const message = errorText(raw)
+          setSceneError(message)
+          pushLog("warn", `WebWallGL error: ${message}`)
+        })
+        if (!playingRef.current) player.setPaused?.(true)
+        await player.load(sceneId)
+      } catch (error) {
+        if (!disposed) {
+          const message = errorText(error)
+          setSceneError(message)
+          setSceneStatus("error")
+          pushLog("warn", `WebWallGL 加载失败：${message}`)
+        }
+      }
+    }
+    void run()
+    return () => {
+      disposed = true
+      try {
+        playerRef.current?.dispose?.()
+      } catch {
+        /* already disposed */
+      }
+      playerRef.current = null
+      sceneHostRef.current?.replaceChildren()
+    }
+  }, [renderMode, selected?.key, selected?.source, selected?.id, selected?.title, bridge.baseUrl, pushLog])
+
+  // Pause / resume the WebWallGL scene with the preview toggle.
+  useEffect(() => {
+    if (renderMode !== "scene") return
+    try {
+      playerRef.current?.setPaused?.(!playing)
+    } catch {
+      /* player not ready yet */
+    }
+  }, [playing, renderMode, selectedKey])
+
+  /* ───────── bridge connect / disconnect ───────── */
+  const connectBridge = async () => {
+    const base = (bridgeUrl.trim() || DEFAULT_BRIDGE_URL).replace(/\/+$/, "")
+    setBridge({ status: "connecting", baseUrl: base, items: [] })
+    pushLog("info", `连接本机宿主 ${base}/we …`)
+    try {
+      const response = await fetch(`${base}/we`, { cache: "no-store" })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = (await response.json()) as {
+        ok?: boolean
+        error?: string
+        installed?: boolean
+        running?: boolean
+        current?: BridgeItem | null
+        items?: BridgeItem[]
+      }
+      if (!data || data.ok === false) throw new Error(data?.error || "invalid response")
+      const items = Array.isArray(data.items) ? data.items : []
+      setBridge({
+        status: "connected",
+        baseUrl: base,
+        installed: Boolean(data.installed),
+        running: Boolean(data.running),
+        items,
+        current: data.current ?? null,
+      })
+      pushLog(
+        "ok",
+        `本机宿主已连接：installed=${Boolean(data.installed)} · items=${items.length}${data.running ? " · WE 运行中" : ""}${data.current ? ` · 当前「${data.current.title}」` : ""}`,
+      )
+      toast.success(
+        data.installed ? `已连接本机 Wallpaper Engine（${items.length} 项）` : "已连接本地宿主，但未检测到 Wallpaper Engine",
+      )
+      if (data.current?.id && items.some((item) => item.id === data.current?.id)) setAppliedKey(`bridge:${data.current.id}`)
+      if (items.length) {
+        setSourceTab("bridge")
+        setSelectedKey(`bridge:${items[0].id}`)
+      }
+    } catch (error) {
+      const message = errorText(error)
+      setBridge({ status: "error", baseUrl: base, items: [], error: message })
+      pushLog("warn", `连接本机宿主失败：${message}（请在本机运行 DSH-Wallpaper-Engine 的 npm run host）`)
+      toast.error(`连接失败：${message}`)
+    }
   }
 
+  const disconnectBridge = () => {
+    setBridge({ status: "disconnected", baseUrl: "", items: [] })
+    pushLog("info", "已断开本机 Wallpaper Engine 宿主")
+    if (sourceTab === "bridge") setSourceTab("demo")
+    if (appliedKey.startsWith("bridge:")) setAppliedKey("demo:2481001")
+  }
+
+  /* ───────── custom uploads (cached in IndexedDB, served via Service Worker) ───────── */
+  const selectLocal = (id: string) => {
+    setSourceTab("local")
+    setSelectedKey(`local:${id}`)
+  }
+
+  const handleVideoFile = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const id = makeUploadId()
+      await putStoredFile(id, "video", file, mimeForPath(file.name, file.type || "video/mp4"))
+      await putUpload({ id, kind: "video", name: file.name, size: file.size, createdAt: Date.now(), files: 1 })
+      await refreshUploads()
+      selectLocal(id)
+      pushLog("ok", `本地上传视频「${file.name}」→ IndexedDB（刷新后仍在本机）`)
+      toast.success("视频已缓存到本机浏览器（IndexedDB）")
+    } catch (error) {
+      pushLog("warn", `视频上传失败：${errorText(error)}`)
+      toast.error(`上传失败：${errorText(error)}`)
+    }
+  }
+
+  const handleWebFiles = async (list: FileList | File[] | null, single: boolean) => {
+    const files = Array.from(list ?? [])
+    if (!files.length) return
+    try {
+      const id = makeUploadId()
+      let name = ""
+      let total = 0
+      let count = 0
+      if (single) {
+        const file = files[0]
+        await putStoredFile(id, "index.html", file, "text/html; charset=utf-8")
+        name = file.name
+        total = file.size
+        count = 1
+      } else {
+        const withPaths = files.map((file) => ({
+          file,
+          path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+        }))
+        const indexEntry = withPaths
+          .filter((item) => /(^|\/)index\.html?$/i.test(item.path))
+          .sort((a, b) => a.path.length - b.path.length)[0]
+        if (!indexEntry) throw new Error("文件夹里没有 index.html")
+        const fileName = indexEntry.path.split("/").pop() ?? "index.html"
+        const rootPrefix = indexEntry.path.slice(0, indexEntry.path.length - fileName.length)
+        const folderName = rootPrefix.split("/").filter(Boolean)[0] || "web wallpaper"
+        for (const item of withPaths) {
+          let rel = item.path
+          if (rootPrefix && rel.startsWith(rootPrefix)) rel = rel.slice(rootPrefix.length)
+          else if (!rootPrefix && rel.startsWith(folderName + "/")) rel = rel.slice(folderName.length + 1)
+          rel = rel.replace(/^\/+/, "")
+          if (!rel) continue
+          await putStoredFile(id, rel, item.file, mimeForPath(rel, item.file.type))
+          total += item.file.size
+          count += 1
+        }
+        if (!(await getStoredFile(id, "index.html")) && !(await getStoredFile(id, "index.htm"))) {
+          throw new Error("index.html 必须在文件夹根目录")
+        }
+        name = folderName
+      }
+      await putUpload({ id, kind: "web", name, size: total, createdAt: Date.now(), files: count })
+      await registerLocalServiceWorker()
+      await refreshUploads()
+      selectLocal(id)
+      pushLog("ok", `本地上传网页壁纸「${name}」· ${count} 个文件 → IndexedDB + Service Worker 沙箱镜像`)
+      toast.success("网页壁纸已缓存（刷新后仍可运行）")
+    } catch (error) {
+      pushLog("warn", `网页壁纸上传失败：${errorText(error)}`)
+      toast.error(`网页壁纸上传失败：${errorText(error)}`)
+    }
+  }
+
+  const handleScenePkg = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const record = await parseScenePkg(file)
+      const id = makeUploadId()
+      await putStoredFile(id, "package.pkg", file, "application/octet-stream")
+      await putPackage(id, { ...record, blobKey: fileKey(id, "package.pkg") })
+      await putUpload({
+        id,
+        kind: "scene",
+        name: file.name,
+        size: file.size,
+        createdAt: Date.now(),
+        files: 1,
+        sceneTitle: record.title,
+      })
+      await registerLocalServiceWorker()
+      await refreshUploads()
+      selectLocal(id)
+      pushLog("ok", `本地上传场景包「${file.name}」· ${record.entries.length} 个条目 · 已解析 scene.json`)
+      toast.success("scene.pkg 已缓存到本机，正在用 WebWallGL 播放")
+    } catch (error) {
+      pushLog("warn", `场景包上传失败：${errorText(error)}`)
+      toast.error(`场景包解析失败：${errorText(error)}`)
+    }
+  }
+
+  const handleSceneDir = async (list: FileList | File[] | null) => {
+    const files = Array.from(list ?? [])
+    if (!files.length) return
+    try {
+      const withPaths = files.map((file) => ({
+        file,
+        path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+      }))
+      const sceneEntry = withPaths
+        .filter((item) => /(^|\/)scene\.json$/i.test(item.path))
+        .sort((a, b) => a.path.length - b.path.length)[0]
+      if (!sceneEntry) throw new Error("文件夹里没有 scene.json（散装场景）")
+      const sceneJson = await sceneEntry.file.text()
+      let title: string | undefined
+      let parsedScene: { title?: string; project?: { title?: string } }
+      try {
+        parsedScene = JSON.parse(sceneJson)
+      } catch {
+        throw new Error("scene.json 不是合法 JSON")
+      }
+      title = parsedScene?.title ?? parsedScene?.project?.title
+      const id = makeUploadId()
+      const fileName = sceneEntry.path.split("/").pop() ?? "scene.json"
+      const rootPrefix = sceneEntry.path.slice(0, sceneEntry.path.length - fileName.length)
+      const folderName = rootPrefix.split("/").filter(Boolean)[0] || "scene"
+      const entriesList: PackageEntry[] = []
+      let total = 0
+      for (const item of withPaths) {
+        let rel = item.path
+        if (rootPrefix && rel.startsWith(rootPrefix)) rel = rel.slice(rootPrefix.length)
+        else if (!rootPrefix && rel.startsWith(folderName + "/")) rel = rel.slice(folderName.length + 1)
+        rel = rel.replace(/^\/+/, "")
+        if (!rel) continue
+        await putStoredFile(id, rel, item.file, mimeForPath(rel, item.file.type))
+        entriesList.push({ name: rel, offset: 0, size: item.file.size })
+        total += item.file.size
+      }
+      await putPackage(id, { kind: "dir", entries: entriesList, sceneJson, title })
+      await putUpload({
+        id,
+        kind: "scene",
+        name: folderName,
+        size: total,
+        createdAt: Date.now(),
+        files: entriesList.length,
+        sceneTitle: title,
+      })
+      await registerLocalServiceWorker()
+      await refreshUploads()
+      selectLocal(id)
+      pushLog("ok", `本地上传散装场景「${folderName}」· ${entriesList.length} 个文件 → IndexedDB + Service Worker`)
+      toast.success("场景文件夹已缓存到本机，正在用 WebWallGL 播放")
+    } catch (error) {
+      pushLog("warn", `场景文件夹上传失败：${errorText(error)}`)
+      toast.error(`场景文件夹上传失败：${errorText(error)}`)
+    }
+  }
+
+  const removeUpload = async (upload: LocalUpload) => {
+    try {
+      await deleteUpload(upload.id)
+      await refreshUploads()
+      if (selectedKey === `local:${upload.id}`) {
+        setSourceTab("demo")
+        setSelectedKey("demo:2481001")
+      }
+      if (appliedKey === `local:${upload.id}`) setAppliedKey("demo:2481001")
+      pushLog("info", `删除本地缓存「${upload.name}」`)
+      toast.success("已从本机缓存删除")
+    } catch (error) {
+      toast.error(`删除失败：${errorText(error)}`)
+    }
+  }
+
+  /* ───────── property / preset actions ───────── */
   const resetWp = () => {
     setWp(DEFAULT_WP)
     pushLog("info", "恢复默认：fit=cover pan=50/50 flip=off rate=1 volume=0 muted=on")
@@ -375,137 +1002,551 @@ export function PlaygroundView() {
       return
     }
     setWp(parsed)
-    const source = /"wp"\s*:/.test(importText) ? '{ wp }' : "直接参数对象"
+    const source = /"wp"\s*:/.test(importText) ? "{ wp }" : "直接参数对象"
     pushLog("ok", `导入预设成功（${source}）：${JSON.stringify(parsed)}`)
     toast.success("已导入预设参数")
   }
 
+  /* ───────── apply (demo simulated / bridge real POST /we/apply / local simulated) ───────── */
+  const applySelected = async () => {
+    if (!selected) return
+    if (selected.source === "bridge") {
+      if (selected.type === "app") {
+        pushLog("warn", `applyWeWallpaper(${selected.id}) 跳过：app 项目只能以预览图展示`)
+        toast.info("应用（app）项目只能以预览图展示，无法直接应用")
+        return
+      }
+      try {
+        const response = await fetch(`${bridge.baseUrl}/we/apply`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: selected.id }),
+        })
+        const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; title?: string }
+        if (!response.ok || data.ok === false) throw new Error(data.error || `HTTP ${response.status}`)
+        setAppliedKey(selected.key)
+        pushLog("ok", `POST /we/apply { id: "${selected.id}" } → 本机 Wallpaper Engine 已切换「${data.title ?? selected.title}」`)
+        toast.success(`已让本机 Wallpaper Engine 切换：${data.title ?? selected.title}`)
+      } catch (error) {
+        const message = errorText(error)
+        pushLog("warn", `POST /we/apply 失败：${message}`)
+        toast.error(`切换失败：${message}`)
+      }
+      return
+    }
+    if (selected.source === "local") {
+      setAppliedKey(selected.key)
+      pushLog("ok", `本地缓存壁纸设为当前：${selected.title}（IndexedDB 持久化，刷新后仍在）`)
+      toast.success(`已设为当前壁纸（本地缓存）：${selected.title}`)
+      return
+    }
+    const itemMeta = TYPE_META[selected.type]
+    if (selected.type === "app") {
+      pushLog("warn", `applyWeWallpaper(${selected.id}) 跳过：app 项目只能以预览图展示`)
+      toast.info("应用（app）项目只能以预览图展示，无法直接应用")
+      return
+    }
+    setAppliedKey(selected.key)
+    pushLog("ok", `POST /we/apply { id: "${selected.id}" } → 模拟切换「${selected.title}」· ${itemMeta.label}`)
+    toast.success(`已应用（模拟）：${selected.title}`)
+  }
+
+  /* ───────── derived labels / styles ───────── */
+  const modeLabel = (() => {
+    if (!selected) return ""
+    if (selected.source === "demo") {
+      if (selected.type === "video") return "模拟示例 · Range 媒体流 streamFile() 206"
+      if (selected.type === "scene") return "模拟示例 · WebWallGL 精简子集 → /wwgl/manifest"
+      if (selected.type === "web") return "模拟示例 · opaque-origin 沙箱 → /web/open"
+      return "模拟示例 · 仅预览图 · 无法直接应用"
+    }
+    if (selected.source === "bridge") {
+      if (selected.type === "video") return "本机 WE · /media Range 流式播放"
+      if (selected.type === "scene") return "本机 WE · WebWallGL 实时渲染（/wwgl/manifest）"
+      if (selected.type === "web") return "本机 WE · /web/open 沙箱镜像"
+      return "本机 WE · /we/preview 仅预览图"
+    }
+    if (selected.type === "video") return "本地缓存 · IndexedDB Blob URL 播放"
+    if (selected.type === "scene") return "本地缓存 · Service Worker + WebWallGL"
+    return "本地缓存 · Service Worker 沙箱 iframe"
+  })()
+
+  const mediaStyle: CSSProperties = {
+    objectFit: wp.fit === "cover" ? "cover" : wp.fit === "contain" ? "contain" : "fill",
+    imageRendering: wp.fit === "pixel" ? "pixelated" : undefined,
+    transform: `translate(${wp.panX - 50}%, ${wp.panY - 50}%) scale(${wp.flipX ? -1 : 1}, ${wp.flipY ? -1 : 1})`,
+    transformOrigin: "center",
+  }
+  const boxTransform = `translate(${wp.panX - 50}%, ${wp.panY - 50}%) scale(${wp.flipX ? -1 : 1}, ${wp.flipY ? -1 : 1})`
+
+  const sourceError =
+    renderMode === "web" && selected.source === "bridge" && !selected.dir
+      ? "该项目没有可用目录"
+      : ""
+
   /* ───────── dev-only sample payloads ───────── */
-  const sampleWeState = useMemo(
-    () =>
-      JSON.stringify(
+  const sampleWeState = useMemo(() => {
+    if (bridge.status === "connected") {
+      return JSON.stringify(
         {
           ok: true,
-          installed: true,
-          installRoot: "D:\\\\Steam\\\\steamapps\\\\common\\\\wallpaper_engine",
-          roots: ["D:\\\\Steam"],
-          running: true,
-          steamRunning: true,
-          current: {
-            id: applied?.id ?? ITEMS[0].id,
-            title: applied?.title ?? ITEMS[0].title,
-            type: applied?.type ?? "video",
-            filePath: `...\\\\431960\\\\${applied?.id ?? ITEMS[0].id}\\\\${applied?.file ?? "loop.mp4"}`,
-          },
-          items: ITEMS.slice(0, 3).map((item) => ({
-            id: item.id,
-            title: item.title,
-            type: item.type,
-            file: item.file,
-            size: item.size,
-            tags: item.tags,
-          })),
-          monitors: [{ monitor: "0", file: "..." }],
-          recent: ITEMS.slice(0, 2).map((i) => i.title),
+          source: "live local bridge",
+          baseUrl: bridge.baseUrl,
+          installed: bridge.installed,
+          running: bridge.running,
+          current: bridge.current ?? null,
+          items: bridge.items.slice(0, 3),
         },
         null,
         2,
-      ),
-    [applied],
-  )
+      )
+    }
+    return JSON.stringify(
+      {
+        ok: true,
+        source: "simulated",
+        installed: true,
+        installRoot: "D:\\\\Steam\\\\steamapps\\\\common\\\\wallpaper_engine",
+        roots: ["D:\\\\Steam"],
+        running: true,
+        steamRunning: true,
+        current: {
+          id: applied?.source === "demo" ? applied.id : applied?.id ?? ITEMS[0].id,
+          title: applied?.title ?? ITEMS[0].title,
+          type: applied?.source === "demo" ? applied.type : applied?.type ?? "video",
+        },
+        items: ITEMS.slice(0, 3).map((item) => ({
+          id: item.id,
+          title: item.title,
+          type: item.type,
+          file: item.file,
+          size: item.size,
+          tags: item.tags,
+        })),
+        monitors: [{ monitor: "0", file: "..." }],
+        recent: ITEMS.slice(0, 2).map((i) => i.title),
+      },
+      null,
+      2,
+    )
+  }, [applied, bridge])
 
-  const sampleManifest =
-    selected.type === "scene"
-      ? JSON.stringify(
-          {
-            ok: true,
-            id: selected.id,
-            title: selected.title,
-            filePath: `...\\\\431960\\\\${selected.id}\\\\scene.pkg`,
-            size: 1288490188,
-            entries: [
-              { path: "scene.json", size: 18420, type: "application/json; charset=utf-8" },
-              { path: "materials/particle/particle.tex", size: 1048576, type: "application/octet-stream" },
-              { path: "shaders/effect.frag", size: 3120, type: "text/plain; charset=utf-8" },
-            ],
-          },
-          null,
-          2,
-        )
-      : null
+  const sampleManifest = useMemo(() => {
+    if (!selected || selected.type !== "scene") return null
+    if (selected.source === "local") {
+      return JSON.stringify(
+        {
+          ok: true,
+          id: "local",
+          scene: "(来自本地上传并缓存的 scene.json)",
+          apiBase: localVirtualUrl(`package/${selected.id}`),
+          note: "由 Service Worker 从 IndexedDB 返回 manifest 与按 offset/length 切片的 entry",
+          entries: [{ path: "scene.json", size: 18420, type: "application/json; charset=utf-8" }],
+        },
+        null,
+        2,
+      )
+    }
+    return JSON.stringify(
+      {
+        ok: true,
+        source: selected.source === "bridge" ? "live local bridge" : "simulated",
+        id: selected.id,
+        title: selected.title,
+        ...(selected.source === "bridge" ? { apiBase: bridge.baseUrl } : { filePath: `...\\\\431960\\\\${selected.id}\\\\scene.pkg` }),
+        entries: [
+          { path: "scene.json", size: 18420, type: "application/json; charset=utf-8" },
+          { path: "materials/particle/particle.tex", size: 1048576, type: "application/octet-stream" },
+          { path: "shaders/effect.frag", size: 3120, type: "text/plain; charset=utf-8" },
+        ],
+      },
+      null,
+      2,
+    )
+  }, [bridge.baseUrl, selected])
 
   const stateSnapshot = {
     library: "dsh-wallpaper-engine@1.0.0",
-    simulated: true,
-    selected: { id: selected.id, title: selected.title, type: selected.type, file: selected.file },
-    appliedId,
+    simulated: selected?.source === "demo",
+    sourceTab,
+    selected: selected
+      ? { key: selected.key, source: selected.source, id: selected.id, title: selected.title, type: selected.type, file: selected.file }
+      : null,
+    appliedKey,
     wp,
-    wpDefaults: DEFAULT_WP,
     preview: {
-      fitScaleNote: "uv = (screenUv - pan) * fitScale + 0.5",
+      renderMode,
+      fitNote: "uv = (screenUv - pan) * fitScale + 0.5",
       smoothing: wp.fit !== "pixel",
       playing,
+      sceneStatus: renderMode === "scene" ? sceneStatus : undefined,
+      sceneError: renderMode === "scene" && sceneError ? sceneError : undefined,
+    },
+    bridge: {
+      status: bridge.status,
+      baseUrl: bridge.baseUrl || bridgeUrl,
+      installed: bridge.installed ?? null,
+      running: bridge.running ?? null,
+      items: bridge.items.length,
+      error: bridge.error ?? null,
+    },
+    localCache: {
+      storage: "IndexedDB dsh-we-local",
+      uploads: uploads.map((u) => ({ id: u.id, kind: u.kind, name: u.name, files: u.files, size: u.size })),
+      serviceWorker: typeof navigator !== "undefined" && "serviceWorker" in navigator && navigator.serviceWorker.controller ? "active" : "not controlling yet",
     },
     presets: { count: presets.length, max: MAX_PRESETS, names: presets.map((p) => p.name) },
     elysiaCompat: { installed: true, readOnly: true, source: "config.json", groups: ["look", "playback", "glass", "library", "other"] },
   }
 
-  const meta = TYPE_META[selected.type]
-  const TypeIcon = meta.icon
-
   return (
     <div className="flex flex-col gap-5">
-      {/* ───────── preview stage ───────── */}
-      <div
-        data-testid="pg-stage"
-        className="relative overflow-hidden rounded-2xl border border-border bg-[#05070c]"
-      >
-        <canvas
-          ref={canvasRef}
-          data-testid="pg-preview"
-          aria-label={`壁纸预览：${selected.title}（${meta.label}），当前对齐 ${wp.fit}，平移 ${wp.panX}/${wp.panY}`}
-          className="block aspect-[16/10] max-h-[460px] w-full"
-        />
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/65 to-transparent p-4 sm:p-5">
-          <div className="flex min-w-0 flex-col gap-1.5 text-white">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px]", meta.cls)}>
-                <TypeIcon className="size-3" aria-hidden="true" /> {meta.label}
-              </span>
-              <span className="rounded-full border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[10px] text-white/75">
-                id {selected.id}
-              </span>
-              {applied?.id === selected.id ? (
-                <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-200" data-testid="pg-current">
-                  当前壁纸
-                </span>
-              ) : null}
-            </div>
-            <h2 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{selected.title}</h2>
-            <span className="truncate font-mono text-[10.5px] text-white/65">{meta.mode}</span>
-          </div>
-          <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
-            <button
-              type="button"
-              data-testid="pg-pause"
-              aria-pressed={!playing}
-              onClick={() => setPlaying((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur transition-colors hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
+      {/* ───────── local bridge + custom uploads ───────── */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4" aria-labelledby="bridge-title">
+          <header className="flex items-center justify-between gap-2">
+            <h2 id="bridge-title" className="flex items-center gap-1.5 text-sm font-semibold">
+              <Plug className="size-4 text-accent-text" aria-hidden="true" /> 连接本机 Wallpaper Engine
+            </h2>
+            <span
+              data-testid="pg-bridge-status"
+              className={cn(
+                "rounded-full border px-2 py-0.5 font-mono text-[9.5px] tracking-[0.08em] uppercase",
+                bridge.status === "connected"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : bridge.status === "error"
+                    ? "border-destructive/40 bg-destructive/10 text-destructive"
+                    : "border-border bg-secondary text-muted-foreground",
+              )}
             >
-              {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-              {playing ? "暂停预览" : "恢复预览"}
-            </button>
-            <span className="rounded-full border border-white/15 bg-black/35 px-2.5 py-1 font-mono text-[9px] tracking-[0.12em] text-white/65 uppercase">
-              Simulated preview
+              {bridge.status === "connected"
+                ? `已连接 · ${bridge.items.length} 项`
+                : bridge.status === "connecting"
+                  ? "连接中…"
+                  : bridge.status === "error"
+                    ? "连接失败"
+                    : "未连接"}
+            </span>
+          </header>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="url"
+              value={bridgeUrl}
+              onChange={(event) => setBridgeUrl(event.target.value)}
+              aria-label="本机宿主地址"
+              data-testid="pg-bridge-url"
+              disabled={bridge.status === "connected" || bridge.status === "connecting"}
+              className="h-9 min-w-[200px] flex-1 rounded-md border border-input bg-background px-3 font-mono text-[12px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
+            />
+            {bridge.status === "connected" ? (
+              <Button type="button" size="sm" variant="outline" data-testid="pg-bridge-connect" onClick={disconnectBridge}>
+                <Unplug /> 断开
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                data-testid="pg-bridge-connect"
+                disabled={bridge.status === "connecting"}
+                onClick={() => void connectBridge()}
+              >
+                <Plug /> {bridge.status === "connecting" ? "连接中…" : "连接"}
+              </Button>
+            )}
+          </div>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+            在 GitHub Pages 上页面是静态的，浏览器不能直接读取本机磁盘或 Steam；但可以直连本机运行的{" "}
+            <code className="font-mono text-[11px]">DSH-Wallpaper-Engine</code> 示例宿主（默认{" "}
+            <code className="font-mono text-[11px]">http://127.0.0.1:8787/wallpaper-engine</code>）。宿主已返回 CORS 头并应答{" "}
+            <code className="font-mono text-[11px]">OPTIONS</code>，而浏览器把回环地址视为潜在可信来源，所以 HTTPS 页面也能访问
+            localhost。
+          </p>
+          <pre className="overflow-x-auto rounded-lg border border-border bg-code px-3 py-2 font-mono text-[11px] leading-relaxed text-code-foreground">
+{`git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
+cd DSH-Wallpaper-Engine && npm run host
+# 然后在上面的地址栏保持默认地址，点「连接」`}
+          </pre>
+          {bridge.status === "connected" ? (
+            <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11.5px] leading-relaxed text-foreground/85">
+              {bridge.installed
+                ? `已读取本机 Wallpaper Engine 库：${bridge.items.length} 个壁纸项目${bridge.current ? `，当前桌面壁纸「${bridge.current.title}」` : ""}。视频走本机 /media Range 流，场景由本机宿主提供 /wwgl 条目并由本站 WebWallGL 实时渲染，网页壁纸经 /web/open 沙箱镜像；点「应用选中项」会真实调用 POST /we/apply 让 Wallpaper Engine 切换壁纸。`
+                : "已连接本地宿主，但本机未检测到 Wallpaper Engine（/we 返回 installed: false）。仍可在「本地上传」里使用自定义壁纸。"}
+            </p>
+          ) : null}
+          {bridge.status === "error" ? (
+            <p className="rounded-lg border border-destructive/25 bg-destructive/[0.05] px-3 py-2 text-[11.5px] leading-relaxed text-destructive">
+              连接失败：{bridge.error}。请确认已在本机运行 <code className="font-mono">npm run host</code>（或稍新版本的
+              DSH-Wallpaper-Engine 宿主，带回 CORS 头），且地址与端口一致。
+            </p>
+          ) : null}
+        </section>
+
+        <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4" aria-labelledby="uploads-title">
+          <header className="flex items-center justify-between gap-2">
+            <h2 id="uploads-title" className="flex items-center gap-1.5 text-sm font-semibold">
+              <HardDrive className="size-4 text-accent-text" aria-hidden="true" /> 自定义上传（本机缓存）
+            </h2>
+            <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">IndexedDB + SW</span>
+          </header>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*,.mp4,.webm,.mkv,.mov,.m4v"
+              style={{ display: "none" }}
+              data-testid="pg-upload-video"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ""
+                void handleVideoFile(file)
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" onClick={() => videoInputRef.current?.click()}>
+              <Video /> 上传视频
+            </Button>
+
+            <input
+              ref={webFileInputRef}
+              type="file"
+              accept=".html,.htm"
+              style={{ display: "none" }}
+              data-testid="pg-upload-web-file"
+              onChange={(event) => {
+                const list = event.target.files ? Array.from(event.target.files) : []
+                event.target.value = ""
+                void handleWebFiles(list, true)
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" onClick={() => webFileInputRef.current?.click()}>
+              <FileUp /> 上传单个 HTML
+            </Button>
+            <input
+              ref={webDirInputRef}
+              type="file"
+              multiple
+              webkitdirectory=""
+              style={{ display: "none" }}
+              data-testid="pg-upload-web-dir"
+              onChange={(event) => {
+                const list = event.target.files ? Array.from(event.target.files) : []
+                event.target.value = ""
+                void handleWebFiles(list, false)
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" onClick={() => webDirInputRef.current?.click()}>
+              <FolderUp /> 上传网页文件夹
+            </Button>
+
+            <input
+              ref={scenePkgInputRef}
+              type="file"
+              accept=".pkg"
+              style={{ display: "none" }}
+              data-testid="pg-upload-scene-pkg"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ""
+                void handleScenePkg(file)
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" onClick={() => scenePkgInputRef.current?.click()}>
+              <Box /> 上传 scene.pkg
+            </Button>
+            <input
+              ref={sceneDirInputRef}
+              type="file"
+              multiple
+              webkitdirectory=""
+              style={{ display: "none" }}
+              data-testid="pg-upload-scene-dir"
+              onChange={(event) => {
+                const list = event.target.files ? Array.from(event.target.files) : []
+                event.target.value = ""
+                void handleSceneDir(list)
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" onClick={() => sceneDirInputRef.current?.click()}>
+              <FolderUp /> 上传场景文件夹
+            </Button>
+          </div>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+            上传的<b className="text-foreground">视频 / 网页（文件夹或单 HTML）/ 场景（scene.pkg 或含 scene.json 的文件夹）</b>
+            会写入本机浏览器 IndexedDB（<code className="font-mono text-[11px]">dsh-we-local</code>），刷新后依然保留；网页与场景由 Service
+            Worker 从缓存提供 <code className="font-mono text-[11px]">./__local/</code> 虚拟路径，场景用真实 WebWallGL 引擎渲染。
+            数据只保存在本机当前浏览器，不会上传到任何服务器。提示：Chromium 的 Service Worker 不会拦截 opaque-origin（无{" "}
+            <code className="font-mono text-[11px]">allow-same-origin</code>）子框的导航，因此本地缓存的网页壁纸使用带{" "}
+            <code className="font-mono text-[11px]">allow-same-origin</code> 的 sandbox 并由垫片替换 localStorage；只上传你信任的网页文件。
+          </p>
+          {uploads.length > 0 ? (
+            <ul className="flex flex-col gap-1.5" data-testid="pg-upload-list">
+              {uploads.map((upload) => (
+                <li
+                  key={upload.id}
+                  data-testid={`pg-upload-row-${upload.id}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/25 px-2.5 py-1.5"
+                >
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 truncate text-left text-xs hover:underline"
+                    onClick={() => selectLocal(upload.id)}
+                  >
+                    <span className="font-mono text-[10px] text-accent-text">{upload.kind}</span>{" "}
+                    <span className="font-medium">{upload.name}</span>
+                    <span className="ml-2 font-mono text-[10px] text-muted-foreground">
+                      {formatBytes(upload.size)} · {upload.files} 文件
+                    </span>
+                  </button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`删除本地缓存 ${upload.name}`}
+                    data-testid={`pg-upload-delete-${upload.id}`}
+                    onClick={() => void removeUpload(upload)}
+                  >
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[11.5px] text-muted-foreground">
+              还没有本地上传。试试上传单个 HTML、一段视频，或一个 scene.pkg；刷新页面后它们仍会出现在「本地上传」里。
+            </p>
+          )}
+        </section>
+      </div>
+
+      {/* ───────── preview stage ───────── */}
+      <div data-testid="pg-stage" className="overflow-hidden rounded-2xl border border-border bg-[#05070c]">
+        <div className="relative aspect-[16/10] max-h-[460px] w-full overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            data-testid="pg-preview"
+            aria-label={`壁纸预览：${selected?.title ?? ""}（${meta.label}），当前对齐 ${wp.fit}，平移 ${wp.panX}/${wp.panY}`}
+            className={cn("absolute inset-0 block h-full w-full", renderMode === "sim" ? "" : "hidden")}
+          />
+          {renderMode === "video" ? (
+            videoSrc ? (
+              <video
+                key={videoSrc}
+                ref={videoRef}
+                data-testid="pg-video"
+                src={videoSrc}
+                poster={selected.source === "bridge" ? selected.thumb : undefined}
+                className="absolute inset-0 h-full w-full bg-black"
+                style={mediaStyle}
+                loop
+                playsInline
+                autoPlay
+              />
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center text-xs text-white/65">
+                正在从本机缓存读取视频…
+              </div>
+            )
+          ) : null}
+          {renderMode === "image" && selected?.thumb ? (
+            <img
+              data-testid="pg-image"
+              src={selected.thumb}
+              alt={`${selected.title} 预览图（仅预览，无法直接应用）`}
+              className="absolute inset-0 h-full w-full bg-black"
+              style={mediaStyle}
+            />
+          ) : null}
+          {renderMode === "web" ? (
+            webSrc ? (
+              <iframe
+                key={webSrc}
+                data-testid="pg-iframe"
+                title={`网页壁纸：${selected.title}`}
+                src={webSrc}
+                sandbox={
+                  selected.source === "local"
+                    ? "allow-scripts allow-pointer-lock allow-same-origin"
+                    : "allow-scripts allow-pointer-lock"
+                }
+                className="absolute inset-0 h-full w-full border-0 bg-white"
+                style={{ transform: boxTransform, transformOrigin: "center" }}
+              />
+            ) : sourceError ? (
+              <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">{sourceError}</div>
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center text-xs text-white/65">
+                正在准备网页壁纸沙箱（{selected.source === "local" ? "Service Worker 缓存" : "本机 /web/open 镜像"}）…
+              </div>
+            )
+          ) : null}
+          {renderMode === "scene" ? (
+            <>
+              <div
+                ref={sceneHostRef}
+                data-testid="pg-scene-host"
+                className="absolute inset-0 overflow-hidden"
+                style={{ transform: boxTransform, transformOrigin: "center" }}
+              />
+              {sceneStatus !== "ready" ? (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 p-6 text-center text-xs text-white/85">
+                  {sceneStatus === "error" ? (
+                    <div className="max-w-md rounded-xl border border-amber-400/30 bg-black/60 p-4">
+                      <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-amber-300 uppercase">WEBWALLGL ERROR</div>
+                      <div className="break-words">{sceneError || "场景加载失败"}</div>
+                      <div className="mt-2 text-[11px] text-white/60">
+                        WebWallGL 是精简子集，不支持的图层会跳过；场景脚本不是安全沙箱，也可能缺少所需能力。
+                      </div>
+                    </div>
+                  ) : (
+                    <span>WebWallGL 正在加载场景（{sceneStatus || "loading"}）…</span>
+                  )}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/65 to-transparent p-4 sm:p-5">
+            <div className="flex min-w-0 flex-col gap-1.5 text-white">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px]", meta.cls)}>
+                  <TypeIcon className="size-3" aria-hidden="true" /> {meta.label}
+                </span>
+                <span className="rounded-full border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[10px] text-white/75">
+                  {selected?.source === "demo" ? "示例" : selected?.source === "bridge" ? "本机 WE" : "本地缓存"} · {selected?.id}
+                </span>
+                {applied?.key === selected?.key ? (
+                  <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-200" data-testid="pg-current">
+                    当前壁纸
+                  </span>
+                ) : null}
+              </div>
+              <h2 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{selected?.title}</h2>
+              <span className="truncate font-mono text-[10.5px] text-white/65">{modeLabel}</span>
+            </div>
+            <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+              <button
+                type="button"
+                data-testid="pg-pause"
+                aria-pressed={!playing}
+                onClick={() => setPlaying((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur transition-colors hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
+              >
+                {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                {playing ? "暂停预览" : "恢复预览"}
+              </button>
+              <span className="rounded-full border border-white/15 bg-black/35 px-2.5 py-1 font-mono text-[9px] tracking-[0.12em] text-white/65 uppercase">
+                {selected?.source === "demo" ? "Simulated preview" : selected?.source === "bridge" ? "Local bridge" : "Local cache"}
+              </span>
+            </div>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-4 font-mono text-[10.5px] text-white/80 sm:p-5">
+            <span data-testid="pg-props-summary">
+              fit={wp.fit} · pan={wp.panX}/{wp.panY} · flip={wp.flipX ? "X" : "-"}/{wp.flipY ? "Y" : "-"} · rate={wp.rate.toFixed(2)}× ·{" "}
+              {wp.muted ? "muted" : `vol=${wp.volume.toFixed(2)}`}
+            </span>
+            <span className="text-white/50">
+              {selected?.file} · {selected?.sizeLabel}
             </span>
           </div>
-        </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-4 font-mono text-[10.5px] text-white/80 sm:p-5">
-          <span data-testid="pg-props-summary">
-            fit={wp.fit} · pan={wp.panX}/{wp.panY} · flip={wp.flipX ? "X" : "-"}/{wp.flipY ? "Y" : "-"} · rate={wp.rate.toFixed(2)}× ·{" "}
-            {wp.muted ? "muted" : `vol=${wp.volume.toFixed(2)}`}
-          </span>
-          <span className="text-white/50">{selected.file} · {selected.size}</span>
         </div>
       </div>
 
@@ -516,15 +1557,34 @@ export function PlaygroundView() {
             <h2 id="library-title" className="text-sm font-semibold">
               壁纸库
             </h2>
-            <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">WALLPAPER CENTER · MOCK</span>
+            <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">
+              {sourceTab === "demo" ? "SIMULATED LIBRARY" : sourceTab === "bridge" ? "LOCAL /we BRIDGE" : "INDEXEDDB CACHE"}
+            </span>
           </header>
+          <Segmented
+            options={[
+              { value: "demo", label: `模拟示例 (${sourceCounts.demo})` },
+              { value: "bridge", label: `本机 WE (${sourceCounts.bridge})` },
+              { value: "local", label: `本地上传 (${sourceCounts.local})` },
+            ]}
+            value={sourceTab}
+            onChange={(value) => {
+              const next = value as SourceId
+              setSourceTab(next)
+              const list = entries.filter((entry) => entry.source === next)
+              if (list.length && !list.some((entry) => entry.key === selectedKey)) setSelectedKey(list[0].key)
+            }}
+            ariaLabel="壁纸来源"
+            testId="pg-source"
+            size="sm"
+          />
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索标题 / 标签 / id…（例如 极光、Scene、2481002）"
+              placeholder="搜索标题 / 标签 / 文件名 / id…"
               aria-label="搜索壁纸库"
               data-testid="pg-search"
               className="h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40"
@@ -545,19 +1605,20 @@ export function PlaygroundView() {
             size="sm"
           />
           <div className="scrollbar-thin grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3" data-testid="pg-library">
-            {filtered.map((item) => {
-              const itemMeta = TYPE_META[item.type]
-              const active = item.id === selectedId
-              const isCurrent = item.id === appliedId
+            {filtered.map((entry) => {
+              const itemMeta = TYPE_META[entry.type]
+              const active = entry.key === selected?.key
+              const isCurrent = entry.key === applied?.key
+              const ItemIcon = itemMeta.icon
               return (
                 <button
-                  key={item.id}
+                  key={entry.key}
                   type="button"
-                  data-testid={`pg-item-${item.id}`}
+                  data-testid={`pg-item-${entry.id}`}
                   aria-pressed={active}
                   onClick={() => {
-                    setSelectedId(item.id)
-                    pushLog("info", `选择 ${item.id}「${item.title}」· ${itemMeta.mode}`)
+                    setSelectedKey(entry.key)
+                    pushLog("info", `选择 ${entry.title}（${entry.source} · ${entry.type}）`)
                   }}
                   className={cn(
                     "group flex flex-col overflow-hidden rounded-lg border bg-background text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
@@ -565,39 +1626,67 @@ export function PlaygroundView() {
                   )}
                 >
                   <span className="relative block aspect-[16/10] overflow-hidden bg-secondary">
-                    <img src={thumbUrls[item.wallpaper]} alt="" className="block h-full w-full object-cover" />
-                    <span className={cn("absolute top-1.5 left-1.5 rounded-sm border px-1.5 py-0.5 font-mono text-[8.5px] uppercase backdrop-blur", itemMeta.cls)}>
-                      {item.type}
+                    <span className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-secondary via-muted to-secondary text-muted-foreground">
+                      <ItemIcon className="size-6 opacity-60" aria-hidden="true" />
+                    </span>
+                    {entry.thumb ? (
+                      <img
+                        src={entry.thumb}
+                        alt=""
+                        loading="lazy"
+                        className="relative z-[1] block h-full w-full object-cover"
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none"
+                        }}
+                      />
+                    ) : null}
+                    <span
+                      className={cn(
+                        "absolute top-1.5 left-1.5 z-10 rounded-sm border px-1.5 py-0.5 font-mono text-[8.5px] uppercase backdrop-blur",
+                        itemMeta.cls,
+                      )}
+                    >
+                      {entry.type}
                     </span>
                     {isCurrent ? (
-                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-sm bg-emerald-500/85 px-1.5 py-0.5 font-mono text-[8.5px] text-white">
+                      <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 rounded-sm bg-emerald-500/85 px-1.5 py-0.5 font-mono text-[8.5px] text-white">
                         <Check className="size-2.5" aria-hidden="true" /> 当前
                       </span>
                     ) : null}
                   </span>
                   <span className="flex flex-col gap-0.5 px-2 py-1.5">
-                    <span className="truncate text-[12px] font-medium">{item.title}</span>
-                    <span className="truncate font-mono text-[9.5px] text-muted-foreground">{item.id} · {item.file}</span>
+                    <span className="truncate text-[12px] font-medium">{entry.title}</span>
+                    <span className="truncate font-mono text-[9.5px] text-muted-foreground">
+                      {entry.id} · {entry.file}
+                    </span>
                   </span>
                 </button>
               )
             })}
             {filtered.length === 0 ? (
               <p className="col-span-full rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                没有匹配「{query}」的项目。试试清空搜索或切换类型筛选。
+                {sourceTab === "bridge"
+                  ? bridge.status === "connected"
+                    ? "本机 Wallpaper Engine 库里没有匹配的项目。"
+                    : "尚未连接本机宿主：在上方「连接本机 Wallpaper Engine」里点连接，或点击下方按钮运行 npm run host。"
+                  : sourceTab === "local"
+                    ? "还没有本地上传：在上方「自定义上传」里上传视频 / 网页 / 场景，缓存后会出现在这里。"
+                    : `没有匹配「${query}」的项目。试试清空搜索或切换类型筛选。`}
               </p>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <span className="font-mono text-[10.5px] text-muted-foreground">
-              {filtered.length} / {ITEMS.length} 项 · 当前壁纸：{applied?.title ?? "—"}
+              {filtered.length} / {entries.filter((e) => e.source === sourceTab).length} 项 · 当前壁纸：
+              {applied?.title ?? "—"}
             </span>
-            <Button type="button" size="sm" variant="outline" data-testid="pg-apply" onClick={applySelected}>
-              应用选中项（模拟 /we/apply）
+            <Button type="button" size="sm" variant="outline" data-testid="pg-apply" onClick={() => void applySelected()}>
+              {selected?.source === "bridge" ? "应用选中项（真实 POST /we/apply）" : "应用选中项"}
             </Button>
           </div>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            列表、缩略图与 <code className="font-mono">/we</code> 响应均为本站模拟数据（Simulated）；缩略图由本站程序化自绘。
+            来源说明：<b>模拟示例</b>为本站自绘缩略图与模拟数据；<b>本机 WE</b> 来自本机宿主 <code className="font-mono">/we</code> 的实时响应；<b>本地上传</b>{" "}
+            保存在本机 IndexedDB。
           </p>
         </section>
 
@@ -685,7 +1774,8 @@ export function PlaygroundView() {
             </label>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
               <span className="text-[11px] leading-relaxed text-muted-foreground">
-                预览按插件 UV 语义实时渲染：<code className="font-mono">uv = (screenUv − pan) × fitScale + 0.5</code>
+                示例画布按插件 UV 语义重绘：<code className="font-mono">uv = (screenUv − pan) × fitScale + 0.5</code>；真实
+                视频 / 网页 / 场景同样吃这套属性。
               </span>
               <Button type="button" size="sm" variant="ghost" data-testid="pg-reset" onClick={resetWp}>
                 <RotateCcw /> 恢复默认
@@ -783,8 +1873,8 @@ export function PlaygroundView() {
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
               <header className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">操作 / 守卫日志</h2>
-                <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">SIMULATED LOG</span>
+                <h2 className="text-sm font-semibold">操作 / 联动日志</h2>
+                <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">EVENT LOG</span>
               </header>
               <div
                 data-testid="pg-guard-log"
@@ -793,7 +1883,7 @@ export function PlaygroundView() {
                 className="scrollbar-thin flex max-h-[240px] min-h-[160px] flex-col gap-1 overflow-y-auto rounded-lg border border-white/10 bg-code p-3 font-mono text-[11px] leading-relaxed"
               >
                 {logs.length === 0 ? (
-                  <span className="text-white/40">等待操作（选择壁纸 / 应用 / 改属性 / 预设）…</span>
+                  <span className="text-white/40">等待操作（选择壁纸 / 连接本机 / 上传 / 应用 / 改属性）…</span>
                 ) : (
                   logs.map((line) => (
                     <div
@@ -812,7 +1902,7 @@ export function PlaygroundView() {
                 )}
               </div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                操作会记录对应的宿主路由调用语义（/we/apply、/wwgl/manifest、预设导入导出等），均为前端模拟。
+                连接本机宿主、WebWallGL 场景状态、Service Worker / IndexedDB 缓存与操作语义都会记录在这里。
               </p>
             </section>
 
@@ -822,7 +1912,7 @@ export function PlaygroundView() {
                 <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">useMode().isDev</span>
               </header>
               <div data-testid="pg-state-json">
-                <CodeBlock code={JSON.stringify(stateSnapshot, null, 2)} title="state.json" copyKey="pg-state-json" maxHeight={280} />
+                <CodeBlock code={JSON.stringify(stateSnapshot, null, 2)} title="state.json" copyKey="pg-state-json" maxHeight={320} />
               </div>
             </section>
           </div>
@@ -830,7 +1920,7 @@ export function PlaygroundView() {
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
               <header className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">GET /wallpaper-engine/we（模拟响应）</h2>
+                <h2 className="text-sm font-semibold">GET /wallpaper-engine/we</h2>
                 <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">weState()</span>
               </header>
               <CodeBlock code={sampleWeState} title="/we" copyKey="pg-we" maxHeight={260} />
@@ -844,8 +1934,9 @@ export function PlaygroundView() {
                 <CodeBlock code={sampleManifest} title="/wwgl/manifest" copyKey="pg-manifest" maxHeight={260} />
               ) : (
                 <p className="rounded-lg border border-dashed border-border bg-secondary/25 p-4 text-[12px] leading-relaxed text-muted-foreground">
-                  当前选中项目是「{meta.label}」，不经过 WebWallGL。在壁纸库中选择一个 <code className="font-mono">场景 scene</code>{" "}
-                  项目（例如 2481002 深海光柱）可查看 /wwgl/manifest 的条目表示例与 unsupported preflight 报告。
+                  当前选中项目是「{meta.label}」，不经过 WebWallGL。选择一个 <code className="font-mono">场景 scene</code>{" "}
+                  项目（模拟示例 / 本机 WE / 本地上传的 scene.pkg 或场景文件夹）可查看 /wwgl/manifest 的条目表示例与 unsupported
+                  preflight 报告。
                 </p>
               )}
               <p className="text-[11px] leading-relaxed text-muted-foreground">

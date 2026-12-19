@@ -1,4 +1,29 @@
+import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
+
+
+/** Build a minimal Wallpaper Engine scene.pkg (PKGV table + one scene.json entry). */
+function makePkg(sceneTitle: string): Buffer {
+  const scene = JSON.stringify({
+    title: sceneTitle,
+    general: { orthogonalprojection: { width: 1280, height: 720 } },
+    camera: { center: "0 0 0", eye: "0 0 100", up: "0 1 0" },
+    objects: [],
+  })
+  const name = Buffer.from("scene.json", "utf8")
+  const data = Buffer.from(scene, "utf8")
+  const magic = Buffer.from("PKGV0005", "latin1")
+  const header = Buffer.alloc(4 + magic.length + 4 + 4 + name.length + 4 + 4)
+  let p = 0
+  header.writeUInt32LE(magic.length, p); p += 4
+  magic.copy(header, p); p += magic.length
+  header.writeUInt32LE(1, p); p += 4
+  header.writeUInt32LE(name.length, p); p += 4
+  name.copy(header, p); p += name.length
+  header.writeUInt32LE(0, p); p += 4
+  header.writeUInt32LE(data.length, p)
+  return Buffer.concat([header, data])
+}
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = []
@@ -210,4 +235,172 @@ test("移动端 390px 视口下所有主路由无横向溢出，菜单可用", a
   await menu.getByRole("link", { name: /技术文档/ }).click()
   await expect(page.getByRole("heading", { level: 1, name: "技术文档" })).toBeVisible()
   await expect(menu).toHaveCount(0)
+})
+
+test("本地上传与缓存：网页文件夹 / 场景文件夹 / scene.pkg / 视频写入本机缓存，刷新后仍在", async ({ page }) => {
+  await page.goto("/#/demo")
+  await expect(page.getByTestId("pg-stage")).toBeVisible()
+
+  // 1) web wallpaper folder (index.html + style.css) → Service Worker virtual path in sandboxed iframe
+  await page.getByTestId("pg-upload-web-dir").setInputFiles(path.resolve(import.meta.dirname, "fixtures/web-wallpaper"))
+  await expect(page.getByTestId("pg-upload-list")).toContainText("web-wallpaper")
+  await expect(page.getByTestId("pg-iframe")).toBeVisible()
+  const frame = page.frameLocator('[data-testid="pg-iframe"]')
+  await expect(frame.locator("#fixture-title")).toHaveText("Local Web Wallpaper OK")
+  await expect(frame.locator("body")).toHaveAttribute("data-storage", "true")
+  await expect(frame.locator("body")).toHaveAttribute("data-props", "true")
+
+  // 2) loose scene folder (scene.json + materials) → manifest served from IndexedDB via SW
+  await page.getByTestId("pg-upload-scene-dir").setInputFiles(path.resolve(import.meta.dirname, "fixtures/scene-folder"))
+  await expect(page.getByTestId("pg-upload-list")).toContainText("scene-folder")
+  await expect(page.getByTestId("pg-scene-host")).toBeVisible()
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller))
+  const rows = await page.locator('[data-testid^="pg-upload-row-"]').evaluateAll((els) =>
+    els.map((el) => ({ id: (el.getAttribute("data-testid") || "").replace("pg-upload-row-", ""), text: el.textContent || "" })),
+  )
+  const sceneFolderId = rows.find((row) => row.text.includes("scene-folder"))?.id
+  expect(sceneFolderId).toBeTruthy()
+  const looseManifest = await page.evaluate(async (id) => {
+    const response = await fetch(new URL(`__local/package/${id}/wwgl/manifest?id=local`, document.baseURI))
+    return response.json()
+  }, sceneFolderId)
+  expect(looseManifest.ok).toBe(true)
+  expect(looseManifest.title).toBe("Fixture Loose Scene")
+  expect(looseManifest.entries.some((entry: { path: string }) => entry.path === "materials/note.txt")).toBe(true)
+
+  // 3) scene.pkg upload → PKGV table parsed in the browser, manifest + entry served by SW
+  await page.getByTestId("pg-upload-scene-pkg").setInputFiles({
+    name: "fixture-scene.pkg",
+    mimeType: "application/octet-stream",
+    buffer: makePkg("Fixture Pkg Scene"),
+  })
+  await expect(page.getByTestId("pg-upload-list")).toContainText("fixture-scene.pkg")
+  const rows2 = await page.locator('[data-testid^="pg-upload-row-"]').evaluateAll((els) =>
+    els.map((el) => ({ id: (el.getAttribute("data-testid") || "").replace("pg-upload-row-", ""), text: el.textContent || "" })),
+  )
+  const pkgId = rows2.find((row) => row.text.includes("fixture-scene.pkg"))?.id
+  expect(pkgId).toBeTruthy()
+  const pkgManifest = await page.evaluate(async (id) => {
+    const response = await fetch(new URL(`__local/package/${id}/wwgl/manifest?id=local`, document.baseURI))
+    return response.json()
+  }, pkgId)
+  expect(pkgManifest.ok).toBe(true)
+  expect(pkgManifest.scene.title).toBe("Fixture Pkg Scene")
+  const entryBytes = await page.evaluate(async (id) => {
+    const response = await fetch(new URL(`__local/package/${id}/wwgl/entry?id=local&path=scene.json`, document.baseURI))
+    return response.text()
+  }, pkgId)
+  expect(entryBytes).toContain("Fixture Pkg Scene")
+
+  // 4) video upload → IndexedDB blob → <video> element
+  await page.getByTestId("pg-upload-video").setInputFiles({
+    name: "clip.webm",
+    mimeType: "video/webm",
+    buffer: Buffer.from("fake-webm-bytes-for-cache-test"),
+  })
+  await expect(page.getByTestId("pg-upload-list")).toContainText("clip.webm")
+  await expect(page.getByTestId("pg-video")).toBeVisible()
+
+  // 5) reload: all four uploads survive in IndexedDB (persisted on this machine)
+  await page.reload({ waitUntil: "load" })
+  const list = page.getByTestId("pg-upload-list")
+  await expect(list).toContainText("web-wallpaper")
+  await expect(list).toContainText("scene-folder")
+  await expect(list).toContainText("fixture-scene.pkg")
+  await expect(list).toContainText("clip.webm")
+
+  await page.getByTestId("pg-source").getByRole("button", { name: /本地上传/ }).click()
+  await expect(page.locator('[data-testid^="pg-item-"]')).toHaveCount(4)
+
+  // cached web wallpaper still renders after reload
+  await page.locator('[data-testid^="pg-item-"]', { hasText: "web-wallpaper" }).click()
+  await expect(page.frameLocator('[data-testid="pg-iframe"]').locator("#fixture-title")).toHaveText("Local Web Wallpaper OK")
+
+  // delete one cached upload
+  await page.getByTestId("pg-upload-delete-" + sceneFolderId).click()
+  await expect(list).not.toContainText("scene-folder")
+})
+
+test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、真实 POST /we/apply", async ({ page }) => {
+  let appliedId = ""
+  await page.route("http://127.0.0.1:8787/wallpaper-engine/**", async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const cors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+    }
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors })
+      return
+    }
+    if (url.pathname.endsWith("/we/apply")) {
+      const body = JSON.parse(request.postData() || "{}")
+      appliedId = body.id
+      await route.fulfill({
+        status: 200,
+        headers: { ...cors, "content-type": "application/json" },
+        body: JSON.stringify({ ok: true, id: body.id, title: "极光 · 蓝调（本机）" }),
+      })
+      return
+    }
+    if (url.pathname.endsWith("/we")) {
+      await route.fulfill({
+        status: 200,
+        headers: { ...cors, "content-type": "application/json" },
+        body: JSON.stringify({
+          ok: true,
+          installed: true,
+          running: true,
+          current: { id: "9002", title: "纸墨山水（本机）", type: "web", file: "index.html", dir: "D:/Steam/431960/9002", filePath: "D:/Steam/431960/9002/index.html" },
+          items: [
+            { id: "9001", title: "极光 · 蓝调（本机）", type: "video", file: "loop.mp4", filePath: "D:/Steam/431960/9001/loop.mp4", dir: "D:/Steam/431960/9001", size: 25165824, tags: ["4K"] },
+            { id: "9002", title: "纸墨山水（本机）", type: "web", file: "index.html", dir: "D:/Steam/431960/9002", filePath: "D:/Steam/431960/9002/index.html", size: 1048576, tags: ["Web"] },
+            { id: "9003", title: "深海光柱（本机）", type: "scene", file: "scene.pkg", filePath: "D:/Steam/431960/9003/scene.pkg", dir: "D:/Steam/431960/9003", size: 1073741824, tags: ["Scene"] },
+            { id: "9004", title: "应用（本机）", type: "app", file: "tool.exe", filePath: "D:/Steam/431960/9004/tool.exe", dir: "D:/Steam/431960/9004" },
+          ],
+        }),
+      })
+      return
+    }
+    if (url.pathname.endsWith("/web/open")) {
+      await route.fulfill({
+        status: 200,
+        headers: { ...cors, "content-type": "application/json" },
+        body: JSON.stringify({ ok: true, url: "/wallpaper-engine/web/index.html" }),
+      })
+      return
+    }
+    if (url.pathname.includes("/web/")) {
+      await route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/html" }, body: "<!doctype html><h1>bridge web</h1>" })
+      return
+    }
+    await route.fulfill({ status: 404, headers: cors, body: "not found" })
+  })
+
+  await page.goto("/#/demo")
+  await expect(page.getByTestId("pg-bridge-url")).toHaveValue("http://127.0.0.1:8787/wallpaper-engine")
+  await page.getByTestId("pg-bridge-connect").click()
+  await expect(page.getByTestId("pg-bridge-status")).toContainText("已连接")
+  await expect(page.getByTestId("pg-bridge-status")).toContainText("4 项")
+  await expect(page.getByTestId("pg-source").getByRole("button", { name: /本机 WE/ })).toContainText("(4)")
+  await expect(page.getByTestId("pg-item-9001")).toBeVisible()
+  await expect(page.getByTestId("pg-item-9002")).toBeVisible()
+
+  // bridge video item renders a real <video> bound to /media
+  await page.getByTestId("pg-item-9001").click()
+  await expect(page.getByTestId("pg-video")).toHaveAttribute("src", /127\.0\.0\.1:8787\/wallpaper-engine\/media\?path=/)
+  await page.getByTestId("pg-apply").click()
+  await expect.poll(() => appliedId).toBe("9001")
+  await expect(page.getByTestId("pg-current")).toBeVisible()
+
+  // bridge web item asks the host to mirror its folder and loads it in a sandboxed iframe
+  await page.getByTestId("pg-item-9002").click()
+  await expect(page.getByTestId("pg-iframe")).toHaveAttribute("src", /127\.0\.0\.1:8787\/wallpaper-engine\/web\/index\.html/)
+  await expect(page.frameLocator('[data-testid="pg-iframe"]').locator("h1")).toHaveText("bridge web")
+
+  // disconnect returns to the simulated source
+  await page.getByTestId("pg-bridge-connect").click()
+  await expect(page.getByTestId("pg-bridge-status")).toContainText("未连接")
 })
