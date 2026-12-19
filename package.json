@@ -3,12 +3,12 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "ShuoweiFu GitHub Pages — two isolated static sites: DSH Wallpaper Engine (/dsh-wallpaper-engine/) and liquid-glass-js (/liquid-glass-js/).",
+  "description": "ShuoweiFu GitHub Pages — three isolated static sites: DSH Wallpaper Engine (/dsh-wallpaper-engine/), liquid-glass-js (/liquid-glass-js/) and DSH Live Island (/dsh-live-island/).",
   "scripts": {
     "dev:liquid-glass": "vite --config liquid-glass-js/vite.config.ts",
     "dev:dsh-wallpaper-engine": "vite --config dsh-wallpaper-engine/vite.config.ts",
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "npm run build:liquid-glass && npm run build:dsh-wallpaper-engine && node scripts/postbuild.mjs",
+    "build": "npm run build:liquid-glass && npm run build:dsh-wallpaper-engine && npm run build:live-island && node scripts/postbuild.mjs",
     "build:liquid-glass": "tsc -b liquid-glass-js/tsconfig.json && vite build --config liquid-glass-js/vite.config.ts",
     "build:dsh-wallpaper-engine": "tsc -b dsh-wallpaper-engine/tsconfig.json && vite build --config dsh-wallpaper-engine/vite.config.ts",
     "preview:liquid-glass": "vite preview --config liquid-glass-js/vite.config.ts",
@@ -19,7 +19,8 @@
     "storybook:dsh-wallpaper-engine": "storybook dev -c dsh-wallpaper-engine/.storybook -p 6008",
     "build-storybook:dsh-wallpaper-engine": "storybook build -c dsh-wallpaper-engine/.storybook",
     "test:e2e:liquid-glass": "playwright test --config liquid-glass-js/playwright.config.ts",
-    "test:e2e:dsh-wallpaper-engine": "playwright test --config dsh-wallpaper-engine/playwright.config.ts"
+    "test:e2e:dsh-wallpaper-engine": "playwright test --config dsh-wallpaper-engine/playwright.config.ts",
+    "build:live-island": "node scripts/build-live-island.mjs"
   },
   "dependencies": {
     "@floating-ui/react": "^0.27.20",

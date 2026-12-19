@@ -1,13 +1,15 @@
-# ShuoweiFu.github.io — 双站点静态仓库
+# ShuoweiFu.github.io — 三站点静态仓库
 
-本仓库同时承载两个**互相隔离**的静态站点，构建产物都输出到 `dist/` 下，由同一个 GitHub Pages artifact 发布。旧的 DSH Theme Engine 网站（`/dsh-theme-engine/`）已按计划删除，重心转向壁纸引擎与液态玻璃引擎。
+本仓库同时承载三个**互相隔离**的静态站点，构建产物都输出到 `dist/` 下，由同一个 GitHub Pages artifact 发布。旧的 DSH Theme Engine 网站（`/dsh-theme-engine/`）已按计划删除，重心转向壁纸引擎、液态玻璃引擎与灵动岛插件。
+
 
 | 子路径 | 站点 | 源码目录 | 独立存储键 |
 | --- | --- | --- | --- |
 | `/dsh-wallpaper-engine/` | **DSH Wallpaper Engine** 官网 | [`dsh-wallpaper-engine/`](dsh-wallpaper-engine/README.md) | `we-site-theme` / `we-site-mode` |
 | `/liquid-glass-js/` | **liquid-glass-js** 官网 | [`liquid-glass-js/`](liquid-glass-js/README.md) | `liquid-glass-site-theme` / `liquid-glass-site-mode` |
+| `/dsh-live-island/` | **DSH Live Island** 官网 | [`dsh-live-island/`](dsh-live-island/README.md) | `dsh-live-island-site-theme` |
 
-根路径 `/` 是一个指向两个站点的目录页。两个站点各自使用 `base: './'`、独立 hash 路由、独立资源文件与独立 `localStorage` 键，互不影响。CI workflow 在 `main` 推送时构建并发布整个 `dist/`。
+根路径 `/` 是一个指向三个站点的目录页。三个站点各自使用 `base: './'` 等价相对路径、独立 hash 路由、独立资源文件与独立 `localStorage` 键，互不影响。CI workflow 在 `main` 推送时构建并发布整个 `dist/`。
 
 ## 站点内容
 
@@ -24,7 +26,14 @@
 
 ### liquid-glass-js（`/liquid-glass-js/`）
 
-来源仓库：[ShuoweiFu/liquid-glass-js](https://github.com/ShuoweiFu/liquid-glass-js)。内容保持不变（首页 / 交互演示 / 特性与管线 / 原理实验 / 技术文档 / 更新日志），根构建脚本仅同步为双子站模式。
+来源仓库：[ShuoweiFu/liquid-glass-js](https://github.com/ShuoweiFu/liquid-glass-js)。内容保持不变（首页 / 交互演示 / 特性与管线 / 原理实验 / 技术文档 / 更新日志），根构建脚本仅同步为多子站模式。
+
+### DSH Live Island（`/dsh-live-island/`）
+
+来源仓库：[ShuoweiFu/DSH-Live-Island](https://github.com/ShuoweiFu/DSH-Live-Island)（从 DSH Theme Engine 提取的独立灵动岛插件）。
+
+- 单文件静态页（无打包、无外部依赖）：首页 Hero + 可点击展开的**模拟演示**胶囊（标注「模拟演示 · 不连接本地 DSH」）、9 张核心能力卡片、灵动岛插件市场条目、`/mind` `/see` `/use` 斜杠命令与 mindmap 专属格式、三步上手与安装命令一键复制。
+- 由 `npm run build:live-island`（`scripts/build-live-island.mjs`）把 `dsh-live-island/` 复制到 `dist/dsh-live-island/`；本地存储键独立为 `dsh-live-island-site-theme`。
 
 ## 本地开发与构建
 
@@ -34,7 +43,8 @@
 npm install
 npm run dev:dsh-wallpaper-engine    # 壁纸引擎站点开发服务器
 npm run dev:liquid-glass            # liquid-glass-js 站点开发服务器
-npm run build                       # 依次构建两个子站 + 生成根目录落地页 → dist/
+npm run build:live-island           # 只复制灵动岛单页 → dist/dsh-live-island/
+npm run build                       # 依次构建两个子站、复制灵动岛单页 + 生成根目录落地页 → dist/
 npm run preview:dsh-wallpaper-engine
 npm run preview:liquid-glass
 npm run test:e2e:dsh-wallpaper-engine   # Playwright 冒烟测试
@@ -47,10 +57,11 @@ npm run build-storybook:liquid-glass
 
 ```text
 dist/
-├─ index.html                 两个站点的目录页
+├─ index.html                 三个站点的目录页
 ├─ .nojekyll
 ├─ dsh-wallpaper-engine/      /dsh-wallpaper-engine/
-└─ liquid-glass-js/           /liquid-glass-js/
+├─ liquid-glass-js/           /liquid-glass-js/
+└─ dsh-live-island/           /dsh-live-island/
 ```
 
 ## 部署
@@ -63,5 +74,6 @@ dist/
 | --- | --- | --- |
 | DSH Wallpaper Engine | `we-site-theme` | `we-site-mode` |
 | liquid-glass-js | `liquid-glass-site-theme` | `liquid-glass-site-mode` |
+| DSH Live Island | `dsh-live-island-site-theme` | —（单页仅主题切换） |
 
-两个站点互不读取对方的键，也未使用 `dsh-site-*`（旧 DSH Theme Engine 站点已移除）。
+三个站点互不读取对方的键，也未使用 `dsh-site-*`（旧 DSH Theme Engine 站点已移除）。
