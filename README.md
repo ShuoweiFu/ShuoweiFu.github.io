@@ -1,13 +1,14 @@
 # DSH Theme Engine 官网（GitHub Pages 静态站）
 
-> **双站点共存说明**：本仓库同时承载两个**互相隔离**的静态站点，构建都输出在 `dist/` 下，由同一个 GitHub Pages artifact 发布：
+> **多站点共存说明**：本仓库同时承载**互相隔离**的静态站点，构建都输出在 `dist/` 下，由同一个 GitHub Pages artifact 发布：
 >
 > | 子路径 | 站点 | 源码 | 说明 |
 > | --- | --- | --- | --- |
 > | `/dsh-theme-engine/` | DSH Theme Engine 官网 | 仓库根目录（本 README） | 保持原样，不改动 |
 > | `/liquid-glass-js/` | liquid-glass-js 官网 | `liquid-glass-js/` 子目录（[说明](liquid-glass-js/README.md)） | 从 DSH Theme Engine 提取的独立液态玻璃背景引擎站点 |
+> | `/dsh-live-island/` | DSH Live Island 官网 | `dsh-live-island/` 子目录（[说明](dsh-live-island/README.md)） | 从 DSH Theme Engine 提取的独立灵动岛插件站点（单文件静态页） |
 >
-> 根路径 `/` 是一个指向两个站点的目录页。两个站点各自使用 `base: './'`、独立 hash 路由、独立 `localStorage` 键（`dsh-site-*` 与 `liquid-glass-site-*`）与独立资源文件，互不影响。`npm run build` 会依次构建两者（`vite build` → 根站点；`npm run build:liquid-glass` → `dist/liquid-glass-js/`），`scripts/postbuild.mjs` 生成根落地页并检查两份产物。`liquid-glass-js` 分支上的工作只新增 `liquid-glass-js/` 与双站点构建脚本，不删除或改写 DSH 站点代码。
+> 根路径 `/` 是一个指向各站点的目录页。各站点使用 `base: './'` 等价相对路径、独立的 `localStorage` 键（`dsh-site-*`、`liquid-glass-site-*` 与 `dsh-live-island-site-*`）与独立资源文件，互不影响。`npm run build` 会依次构建三者（`vite build` → 根站点；`npm run build:liquid-glass` → `dist/liquid-glass-js/`；`npm run build:live-island` → 复制 `dsh-live-island/` 到 `dist/dsh-live-island/`），`scripts/postbuild.mjs` 生成根落地页并检查各份产物。`dsh-live-island` 分支只新增 `dsh-live-island/` 与对应构建复制脚本，不改写其它站点代码。
 
 DSH-Theme-Engine（`dsh-theme-engine`）的 GitHub Pages 官方网站：Vite + React 19 + TypeScript + Tailwind CSS v4，全静态、无后端、Hash 路由，支持浅色/深色主题与「用户模式 ⇄ 开发者模式」双信息密度切换。
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * Assemble the GitHub Pages artifact for the user site repo
- * (ShuoweiFu.github.io). Two sites coexist, isolated by sub-path:
+ * (ShuoweiFu.github.io). Three sites coexist, isolated by sub-path:
  *
  *   dist/index.html            → neutral landing page linking both sites
  *   dist/.nojekyll
  *   dist/dsh-theme-engine/…    → DSH Theme Engine site   (https://shuoweifu.github.io/dsh-theme-engine/)
  *   dist/liquid-glass-js/…     → liquid-glass-js site    (https://shuoweifu.github.io/liquid-glass-js/)
+ *   dist/dsh-live-island/…     → DSH Live Island site    (https://shuoweifu.github.io/dsh-live-island/)
  *
  * Each site is built with base: './', keeps its own hash routes, its own
  * localStorage keys and its own asset chunks, so neither can affect the other.
@@ -31,6 +32,13 @@ const sites = [
     tagline: "把一块会流动的玻璃放进任何网页。",
     desc: "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL1 / WebGPU、FSR1 超分、SSAA、自适应墨色与五层性能守卫。",
     tag: "GLASS ENGINE",
+  },
+  {
+    dir: "dsh-live-island",
+    title: "DSH Live Island",
+    tagline: "藏在屏幕顶部的一块活灵动岛。",
+    desc: "从 DSH Theme Engine 提取的独立灵动岛插件：会话状态、每核性能监控、/mind 思维导图、桌面 WebView2 悬浮岛与独立画板窗口。",
+    tag: "LIVE ISLAND",
   },
 ];
 
@@ -59,7 +67,7 @@ const landing = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ShuoweiFu · 站点目录</title>
-    <meta name="description" content="ShuoweiFu 的静态站点目录：DSH Theme Engine 与 liquid-glass-js。" />
+    <meta name="description" content="ShuoweiFu 的静态站点目录：DSH Theme Engine、liquid-glass-js 与 DSH Live Island。" />
     <style>
       :root { color-scheme: light dark; --bg:#f7f8fa; --fg:#0b0d10; --muted:#5b6472; --line:#e5e7eb; --card:#ffffff; --accent:#0e7490; }
       @media (prefers-color-scheme: dark) { :root { --bg:#090b0e; --fg:#e8eaed; --muted:#9ca6b2; --line:#1c222a; --card:#0e1116; --accent:#22d3ee; } }
@@ -82,8 +90,8 @@ const landing = `<!doctype html>
   </head>
   <body>
     <main>
-      <span class="mono">SITES / TWO ISOLATED BUILDS</span>
-      <h1>两个站点，各自独立</h1>
+      <span class="mono">SITES / THREE ISOLATED BUILDS</span>
+      <h1>三个站点，各自独立</h1>
       <p class="lead">每个站点都部署在自己的子路径下，拥有独立的资源、路由与本地存储键，互不影响。</p>
       <div class="grid">
 ${cards}
@@ -96,4 +104,4 @@ ${cards}
 
 writeFileSync(join(dist, "index.html"), landing, "utf8");
 writeFileSync(join(dist, ".nojekyll"), "", "utf8");
-console.log("[postbuild] dist/index.html → landing (dsh-theme-engine + liquid-glass-js) · .nojekyll ready");
+console.log("[postbuild] dist/index.html → landing (dsh-theme-engine + liquid-glass-js + dsh-live-island) · .nojekyll ready");
