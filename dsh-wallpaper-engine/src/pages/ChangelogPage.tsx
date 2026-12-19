@@ -1,0 +1,164 @@
+import { GithubIcon } from "@/components/common/icons"
+import { Reveal } from "@/components/common/Reveal"
+import { MonoLabel, PageHeader } from "@/components/common/typography"
+import { Badge } from "@/components/ui/badge"
+import { ELYSIA_URL, ENGINE, GITHUB_URL, LICENSE, SOURCE_GITHUB_URL, VERSION_DISPLAY } from "@/data/site"
+import { useMode } from "@/lib/mode"
+import { Link } from "@/lib/router"
+
+interface ReleaseEntry {
+  version: string
+  date: string
+  title: string
+  summary: string
+  items: string[]
+  devItems?: string[]
+}
+
+const RELEASES: ReleaseEntry[] = [
+  {
+    version: "v1.0.0",
+    date: "2026-12-19",
+    title: "首次提取发布：独立的壁纸引擎核心",
+    summary:
+      "从 DSH Theme Engine v.26.12.13.195053 中提取「壁纸中枢」相关的宿主与客户端实现，整理为零 npm 依赖的 ESM 模块、宿主路由表、独立 Node 示例宿主与 13 项单元测试。原 DSH-Theme-Engine 仓库保持完整、未删除任何代码。",
+    items: [
+      "Steam / Wallpaper Engine 库扫描：注册表 + libraryfolders.vdf 合并库根，workshop 431960 的 project.json 解析、去重与排序，config.json 当前壁纸与进程状态",
+      "三类项目分流：视频 Range 媒体流（206 / 后缀范围 / 416）、网页壁纸 opaque-origin 沙箱镜像（垫片 + project.json 属性 schema）、场景交给 WebWallGL、应用类只展示预览图",
+      "WebWallGL 场景引擎：PKGV 包表按条目读取、LZ4 / TEX / DXT / JPEG 解码、HLSL/Cg → GLSL ES 3.00 翻译、CPU 粒子近似、WebGL2 渲染与 MSAA 多重采样解析",
+      "宿主路由表 wallpaperHostRoutes() / registerWallpaperHost()：/we、/we/apply、/we/preview、/elysia、/wwgl/*、/fs、/media、/web/*、/audio/*，默认前缀 /wallpaper-engine",
+      "独立 Node 示例宿主 examples/server.mjs（npm run host），实现了与 DSH webServer.register 相同的契约",
+      "音频 loopback（Electron getDisplayMedia 应答）与 128-bin 频谱 SSE 推送（lg-audio.exe 可选）",
+      "elysia395 兼容：只读检测兄弟壁纸插件并归一化其 config.json（look / playback / glass / library / other 分组），从不写入任何文件",
+      "文档：README / README.en / docs/DIFFERENCES.md，明确说明与 elysia395/dsh-wallpaper-engine（MIT）的区别",
+    ],
+    devItems: [
+      "路由表由 DSH Theme Engine index.js 中 /liquid-glass/we*、/wwgl/*、/fs、/media、/web*、/audio* 路由块整理为 Fetch 风格 resource + POST handler，默认前缀改为 /wallpaper-engine；接入 Theme Engine 时传 basePath: \"/liquid-glass\"",
+      "src/client/wwgl-player.js 默认 apiBase 与 src/client/wwgl-scene.js 默认 baseUrl 同步改为 /wallpaper-engine；web-frame.js 的 openWebRoot() 返回 URL 同步",
+      "新增 src/client/we-client.js（封装 13-we.js 调用的路由）与 examples/server.mjs（独立宿主）",
+      "测试：tests/wallpaper.test.mjs、tests/wwgl.test.mjs 适配提取布局；新增 tests/host.test.mjs 覆盖路由表、elysia 归一化与 MIME 规则；共 13 项通过",
+      "桌面捕获输出路由 /liquid-glass/wallpaper 依赖 Theme Engine 抓屏助手与液态玻璃渲染器，未提取；host/wallpaper.js 保留 detectWallpaper / readWallpaperEngine / streamFile / mimeOf",
+      "与原项目的关系：本仓库不打包 bin/*.exe、不带 cordis.patch.yml / DSH 插件声明与设置页 React UI；与 elysia395/dsh-wallpaper-engine 无代码依赖",
+    ],
+  },
+]
+
+export default function ChangelogPage() {
+  const { isDev } = useMode()
+
+  return (
+    <>
+      <PageHeader
+        mono="CHANGELOG / 05"
+        title="更新日志"
+        description={
+          <>
+            DSH Wallpaper Engine 的版本时间线与上游提取基线。版本号、日期与条目均来自本库仓库提交与 DSH-Theme-Engine 的真实
+            git tag，不编造日期与功能。
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Badge variant="accent">当前 {VERSION_DISPLAY}</Badge>
+          <Badge variant="outline">{LICENSE}</Badge>
+          <Badge variant="outline">提取自 DSH Theme Engine {ENGINE.sourceVersionDisplay}</Badge>
+          <Link to="/compare" className="inline-flex items-center gap-1 font-mono text-[11px] text-accent-text hover:underline">
+            与 elysia395 的区别 →
+          </Link>
+        </div>
+      </PageHeader>
+
+      <div className="container-page py-10">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_260px]">
+          <div className="flex min-w-0 flex-col gap-10">
+            {RELEASES.map((release) => (
+              <Reveal key={release.version}>
+                <section aria-labelledby={`release-${release.version}`} className="relative">
+                  <div className="mb-4 flex items-baseline gap-3">
+                    <h2
+                      id={`release-${release.version}`}
+                      className="font-mono text-lg font-semibold tracking-tight tabular-nums"
+                    >
+                      {release.date}
+                    </h2>
+                    <span className="font-mono text-[11px] text-muted-foreground">{release.version} · 最新</span>
+                    <span aria-hidden="true" className="h-px flex-1 bg-border" />
+                  </div>
+
+                  <article className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+                    <h3 className="text-xl font-semibold">{release.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{release.summary}</p>
+
+                    <ul className="mt-5 flex flex-col gap-2">
+                      {release.items.map((item, i) => (
+                        <li key={i} className="flex gap-2.5 text-[13.5px] leading-relaxed text-foreground/85">
+                          <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rotate-45 bg-accent" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {isDev && release.devItems ? (
+                      <div className="mt-5 border-t border-border pt-4">
+                        <div className="mb-2 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                          Developer notes
+                        </div>
+                        <ul className="flex flex-col gap-1.5">
+                          {release.devItems.map((item, i) => (
+                            <li key={i} className="font-mono text-[11px] leading-relaxed text-muted-foreground">
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </article>
+                </section>
+              </Reveal>
+            ))}
+          </div>
+
+          <aside className="flex flex-col gap-3">
+            <div className="rounded-xl border border-border bg-card p-4">
+              <MonoLabel tone="muted">UPSTREAM SOURCE</MonoLabel>
+              <h3 className="mt-2 text-sm font-semibold">DSH Theme Engine</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                提取基线：<span className="font-mono">{ENGINE.sourceVersionDisplay}</span>（2026-12-13）。
+                液态玻璃渲染、灵动岛、插件管理与设置页 UI 不在本仓库范围内；本仓库只保留壁纸引擎核心。
+              </p>
+              <div className="mt-3 flex flex-col gap-1.5 text-xs">
+                <a
+                  href={GITHUB_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1.5 font-mono text-accent-text hover:underline"
+                >
+                  <GithubIcon className="size-3.5" /> DSH-Wallpaper-Engine
+                </a>
+                <a
+                  href={SOURCE_GITHUB_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  <GithubIcon className="size-3.5" /> DSH-Theme-Engine（来源）
+                </a>
+                <a
+                  href={ELYSIA_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  <GithubIcon className="size-3.5" /> elysia395/dsh-wallpaper-engine
+                </a>
+              </div>
+            </div>
+            <div className="rounded-xl border border-dashed border-border bg-secondary/30 p-4 text-xs leading-relaxed text-muted-foreground">
+              本站网页本身不单独记录每条提交；后续版本请以 GitHub 仓库的 tags 与提交记录为准。
+            </div>
+          </aside>
+        </div>
+      </div>
+    </>
+  )
+}

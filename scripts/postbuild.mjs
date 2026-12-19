@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
  * Assemble the GitHub Pages artifact for the user site repo
- * (ShuoweiFu.github.io). Two sites coexist, isolated by sub-path:
+ * (ShuoweiFu.github.io). Two isolated sites coexist by sub-path:
  *
- *   dist/index.html            → neutral landing page linking both sites
+ *   dist/index.html                  → landing page linking both sites
  *   dist/.nojekyll
- *   dist/dsh-theme-engine/…    → DSH Theme Engine site   (https://shuoweifu.github.io/dsh-theme-engine/)
- *   dist/liquid-glass-js/…     → liquid-glass-js site    (https://shuoweifu.github.io/liquid-glass-js/)
+ *   dist/dsh-wallpaper-engine/…      → DSH Wallpaper Engine site  (https://shuoweifu.github.io/dsh-wallpaper-engine/)
+ *   dist/liquid-glass-js/…           → liquid-glass-js site       (https://shuoweifu.github.io/liquid-glass-js/)
  *
- * Each site is built with base: './', keeps its own hash routes, its own
- * localStorage keys and its own asset chunks, so neither can affect the other.
+ * The old DSH Theme Engine site (/dsh-theme-engine/) has been removed: this
+ * repository now focuses on the wallpaper engine and liquid-glass-js.
+ * Each site is built with base: './', keeps its own hash routes, localStorage
+ * keys and asset chunks, so neither can affect the other.
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -19,17 +21,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const sites = [
   {
-    dir: "dsh-theme-engine",
-    title: "DSH Theme Engine",
-    tagline: "桌面在玻璃后面，壁纸归你管。",
-    desc: "DeepSeek Harness 桌面端主题引擎插件官网：实时模拟、产品细节、原理实验、技术文档与更新日志。",
-    tag: "GLASS PLUGIN",
+    dir: "dsh-wallpaper-engine",
+    title: "DSH Wallpaper Engine",
+    tagline: "把 Wallpaper Engine 壁纸带进任何 Web 界面。",
+    desc: "从 DSH Theme Engine 提取的壁纸引擎核心：Steam / WE 库扫描、视频 / 网页 / 场景三类项目、WebWallGL 场景引擎、opaque-origin 沙箱与只读 elysia395 兼容。",
+    tag: "WALLPAPER CORE",
   },
   {
     dir: "liquid-glass-js",
     title: "liquid-glass-js",
     tagline: "把一块会流动的玻璃放进任何网页。",
-    desc: "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL1 / WebGPU、FSR1 超分、SSAA、自适应墨色与五层性能守卫。",
+    desc: "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL2 液态着色器、FSR1 超分、SSAA、自适应墨色与五层性能守卫。",
     tag: "GLASS ENGINE",
   },
 ];
@@ -59,7 +61,7 @@ const landing = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ShuoweiFu · 站点目录</title>
-    <meta name="description" content="ShuoweiFu 的静态站点目录：DSH Theme Engine 与 liquid-glass-js。" />
+    <meta name="description" content="ShuoweiFu 的静态站点目录：DSH Wallpaper Engine 与 liquid-glass-js。" />
     <style>
       :root { color-scheme: light dark; --bg:#f7f8fa; --fg:#0b0d10; --muted:#5b6472; --line:#e5e7eb; --card:#ffffff; --accent:#0e7490; }
       @media (prefers-color-scheme: dark) { :root { --bg:#090b0e; --fg:#e8eaed; --muted:#9ca6b2; --line:#1c222a; --card:#0e1116; --accent:#22d3ee; } }
@@ -96,4 +98,4 @@ ${cards}
 
 writeFileSync(join(dist, "index.html"), landing, "utf8");
 writeFileSync(join(dist, ".nojekyll"), "", "utf8");
-console.log("[postbuild] dist/index.html → landing (dsh-theme-engine + liquid-glass-js) · .nojekyll ready");
+console.log("[postbuild] dist/index.html → landing (dsh-wallpaper-engine + liquid-glass-js) · .nojekyll ready");

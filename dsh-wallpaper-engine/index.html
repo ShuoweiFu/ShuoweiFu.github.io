@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="DSH Wallpaper Engine — 从 DSH Theme Engine 提取的壁纸引擎核心：Steam / Wallpaper Engine 库扫描、视频 / 网页 / 场景壁纸、WebWallGL 实时渲染、opaque-origin 网页沙箱与只读 elysia395 兼容。"
+    />
+    <meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090B0E" media="(prefers-color-scheme: dark)" />
+    <title>DSH Wallpaper Engine — 把 Wallpaper Engine 壁纸带进任何 Web 界面</title>
+    <script>
+      // Apply the persisted theme before first paint to avoid a light/dark flash.
+      (function () {
+        try {
+          var t = localStorage.getItem('we-site-theme');
+          var dark = t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
