@@ -23,7 +23,7 @@ export default function PlaygroundPage() {
         }
       >
         <div className="flex flex-wrap gap-2 pt-1">
-          <Badge variant="accent">真实 WebGL1 / WebGPU 渲染</Badge>
+          <Badge variant="accent">真实 WebGL2 / WebGPU 渲染</Badge>
           <Badge variant="outline">8 种超分 + 2×2 / 4×4 SSAA</Badge>
           <Badge variant="outline">3 档硬件预设</Badge>
           <Badge variant="outline">{isDev ? "开发者面板已展开" : "基础控件"}</Badge>

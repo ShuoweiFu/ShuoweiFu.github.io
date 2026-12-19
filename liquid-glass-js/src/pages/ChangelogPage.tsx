@@ -16,6 +16,27 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
   {
+    version: "v1.1.0",
+    date: "2026-12-19",
+    title: "渲染器升级为 WebGL2（GLSL ES 3.00）",
+    summary:
+      "液态玻璃背景整体迁移到 WebGL2：与 DSH Theme Engine 中「液态玻璃背景」「壁纸引擎」两个互斥模块共用的玻璃层保持同源，内置 WebWallGL 场景播放器的画布同样是 WebGL2。",
+    items: [
+      "WebGL2 渲染器：getContext(\"webgl2\")，主着色器、13-tap 模糊预通道与全部超分着色器改为 GLSL ES 3.00（#version 300 es、in/out、texture()、fragColor）",
+      "VAO 共享：layout(location = 0) 固定 aPos，主通道 / 模糊 / 超分共用同一顶点数组状态；帧缓冲纹理改用 sized 内部格式 RGBA8",
+      "超分后处理（bilinear / bicubic / Lanczos-2 / FSR1 / TAAU / checker / neural）与 2×2 / 4×4 SSAA 行为保持不变",
+      "WebGPU（WGSL）实验后端保留；初始化失败自动回落 WebGL2",
+      "probeHardware() 的上下文探测改为 WebGL2；文档、演示页与单元测试同步更新",
+    ],
+    devItems: [
+      "src/shaders.js：VERTEX_SHADER / FRAGMENT_SHADER / BLUR_FRAGMENT_SHADER 全部为 #version 300 es，fragColor 输出",
+      "src/upscale.js：SPATIAL / EASU / RCAS / TAAU / COPY 五段片元着色器与 POST_VERT 迁移到 GLSL ES 3.00，独立 VAO + RGBA8 目标",
+      "src/webgl.js：getContext(\"webgl2\")、createVertexArray()/bindVertexArray()、deleteVertexArray()，6 处 texImage2D 内部格式改为 gl.RGBA8",
+      "与 DSH-Theme-Engine client/src/08-shaders.js、10a-upscale.js、10-webgl.js 保持同一套 WebGL2 改动",
+      "tests/glass.test.mjs 新增「WebGL2 pipeline」测试：着色器版本、VAO、webgl2 上下文与 RGBA8 目标",
+    ],
+  },
+  {
     version: "v1.0.0",
     date: "2026-12-19",
     title: "首次提取发布：独立的液态玻璃背景引擎",

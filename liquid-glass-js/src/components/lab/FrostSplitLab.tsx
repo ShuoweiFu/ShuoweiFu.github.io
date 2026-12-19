@@ -390,7 +390,7 @@ export function FrostSplitLab() {
         ].join("\n"),
         sources: ["src/shaders.js FRAGMENT_SHADER / BLUR_FRAGMENT_SHADER", "src/webgl.js renderBlur() / render()"],
         notes: [
-          "本实验在 256×144 的低分辨率上用 CPU 逐像素近似；真实渲染器在 WebGL1 片元着色器里完成，并叠加色散、焦散与扫光。",
+          "本实验在 256×144 的低分辨率上用 CPU 逐像素近似；真实渲染器在 WebGL2 片元着色器里完成，并叠加色散、焦散与扫光。",
           "拖动分屏线（或在画布上点击）对比 Before / After。",
         ],
       }}

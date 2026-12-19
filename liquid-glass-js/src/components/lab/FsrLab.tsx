@@ -416,7 +416,7 @@ export function FsrLab() {
       conclusion="FSR1 用 12-tap EASU 重建边缘、RCAS 做对比度自适应锐化；库里它与 SSAA 二选一，4K 下建议内部分辨率 65%。"
       dev={{
         formula: [
-          "真实实现（WebGL1 GLSL，src/upscale.js）：",
+          "真实实现（WebGL2 GLSL，src/upscale.js）：",
           "  FSR1 = EASU 12-tap（edge-adaptive spatial upsampling）",
           "       + RCAS（contrast-adaptive sharpening）",
           "  内部分辨率 50%–100%；4K 建议 65%",
@@ -541,7 +541,7 @@ export function FsrLab() {
             <div>split    {Math.round(split * 100)}%</div>
           </div>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            真实库的 FSR1 在 WebGL1 片元着色器里运行；这里用 CPU 近似演示「边缘自适应 + 锐化」为什么比纯双线性清晰。
+            真实库的 FSR1 在 WebGL2 片元着色器里运行；这里用 CPU 近似演示「边缘自适应 + 锐化」为什么比纯双线性清晰。
           </p>
         </div>
       </div>

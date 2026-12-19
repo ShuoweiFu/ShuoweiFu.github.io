@@ -108,7 +108,7 @@ function paintScene(w: number, h: number): HTMLCanvasElement {
 export function SsaaLab() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const loupeRef = useRef<HTMLCanvasElement | null>(null)
-  const glRef = useRef<WebGLRenderingContext | null>(null)
+  const glRef = useRef<WebGL2RenderingContext | null>(null)
   const upscalerRef = useRef<ReturnType<typeof createUpscaler> | null>(null)
   const textureRef = useRef<WebGLTexture | null>(null)
   const pointerRef = useRef({ x: 0.62, y: 0.55 })
@@ -167,7 +167,7 @@ export function SsaaLab() {
     const scene = paintScene(srcW, srcH)
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, scene)
     upscaler.setOptions({ mode })
     const ok = upscaler.render({ tex: texture, width: srcW, height: srcH }, OUT_W, OUT_H)
     setRenderOk(ok)
@@ -188,7 +188,7 @@ export function SsaaLab() {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const gl = canvas.getContext("webgl", {
+    const gl = canvas.getContext("webgl2", {
       antialias: false,
       alpha: false,
       depth: false,
@@ -197,7 +197,7 @@ export function SsaaLab() {
     })
     if (!gl) {
       setRenderOk(false)
-      setStatus("当前浏览器无法创建 WebGL 上下文")
+      setStatus("当前浏览器无法创建 WebGL2 上下文")
       return
     }
     glRef.current = gl
@@ -259,10 +259,10 @@ export function SsaaLab() {
     <ExperimentCard
       id="ssaa"
       index="05"
-      title="真实超分与 SSAA 对比（WebGL1 createUpscaler）"
+      title="真实超分与 SSAA 对比（WebGL2 createUpscaler）"
       mono="REAL UPSCALER · SSAA BOX RESOLVE"
       principle="同一个测试场景分别以低分辨率渲染后交给超分器，或以 2× / 4× 超采样渲染后交给 boxDown() 精确平均；右下角放大镜按 3× 放大观察边缘。"
-      conclusion="SSAA 用 2×2 / 4×4 精确块平均换来干净边缘，超分器则从低分辨率重建细节；两者在 WebGL1 里互斥使用。"
+      conclusion="SSAA 用 2×2 / 4×4 精确块平均换来干净边缘，超分器则从低分辨率重建细节；两者在 WebGL2 里互斥使用。"
       dev={{
         formula: "boxDown: ratio = srcW / outW；ratio ≥ 3 → 4×4（16 点）平均，ratio ≥ 1.75 → 2×2（4 点）平均，否则单次双线性。internal size = outW × factor，factor = clamp(msaa,1,4) 或 clamp(scale × SCALES[i], 0.125, 1)，超出 16,000,000 px 预算自动降 factor。",
         pseudocode: `if (ssaa > 1) { render main shader at 2x/4x → boxDown() }

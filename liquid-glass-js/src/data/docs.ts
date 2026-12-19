@@ -25,13 +25,13 @@ export const DOC_SECTIONS: DocSection[] = [
       {
         kind: "p",
         text:
-          "**liquid-glass-js** 是从 [DSH Theme Engine](https://github.com/ShuoweiFu/DSH-Theme-Engine) 提取出来的独立液态玻璃背景引擎：零依赖、纯 ESM，可在任何支持 WebGL1 的浏览器里运行。它只负责把一块会流动的玻璃画到 canvas 上，并提供自适应墨色 token 与性能守卫。",
+          "**liquid-glass-js** 是从 [DSH Theme Engine](https://github.com/ShuoweiFu/DSH-Theme-Engine) 提取出来的独立液态玻璃背景引擎：零依赖、纯 ESM，可在任何支持 WebGL2 的浏览器里运行（片元着色器为 GLSL ES 3.00）。它只负责把一块会流动的玻璃画到 canvas 上，并提供自适应墨色 token 与性能守卫。",
       },
       {
         kind: "table",
         head: ["项", "要求"],
         rows: [
-          ["运行环境", "任何支持 **WebGL1** 的浏览器；WebGPU 后端为可选项"],
+          ["运行环境", "任何支持 **WebGL2** 的浏览器（现代桌面 / 移动浏览器）；WebGPU 后端为可选项"],
           ["Node.js", "**≥ 20**，仅运行单元测试与 npm 脚本需要；库本身零依赖"],
           ["框架", "无要求：原生 JS、React、Vue、Svelte 均可"],
           ["许可", "**Apache-2.0**；FSR1 着色器移植遵循 AMD MIT，见仓库 NOTICE"],
@@ -233,7 +233,7 @@ uniform float uFit; uniform vec2 uPan; uniform vec2 uFlip;`,
       {
         kind: "p",
         text:
-          "所有后处理都在 **WebGL1** 里完成：没有计算着色器、没有 storage texture、没有依赖扩展的硬件 MSAA FBO。超分与 SSAA 共用同一个 `createUpscaler(gl)`，但互斥使用。",
+          "所有后处理都在 **WebGL2**（GLSL ES 3.00）里完成：没有计算着色器、没有 storage texture。超分与 SSAA 共用同一个 `createUpscaler(gl)`，但互斥使用。",
       },
       {
         kind: "table",
@@ -267,7 +267,7 @@ glass.setUpscale({ mode: "fsr1", msaa: 4 }); // → mode fsr1, msaa 1`,
         tone: "info",
         title: "为什么是 SSAA 而不是 MSAA",
         text:
-          "WebGL1 不能给 FBO 挂多重采样 renderbuffer（除非依赖厂商扩展）。SSAA 是可移植的等价方案：主着色器以 2×/4× 分辨率渲染，`boxDown()` 对一个输出像素对应的精确 2×2 / 4×4 源 texel 块做平均，而不是用一次双线性采样只看中心 4 个 texel。4×4 受 16 MP 预算限制，超出时自动降低 factor。",
+          "WebGL2 本身已经支持多重采样 renderbuffer，但为了保持 `msaa` 设置与旧版输出一致，这里仍沿用 SSAA 超采样方案：主着色器以 2×/4× 分辨率渲染，`boxDown()` 对一个输出像素对应的精确 2×2 / 4×4 源 texel 块做平均，而不是用一次双线性采样只看中心 4 个 texel。4×4 受 16 MP 预算限制，超出时自动降低 factor。",
       },
       {
         kind: "p",
@@ -369,18 +369,18 @@ const stopBudget = createBudgetGuard({ renderer: glass, fps: () => preset.fps, t
   },
   {
     id: "backends",
-    title: "WebGL1 与 WebGPU 双后端（开发者）",
+    title: "WebGL2 与 WebGPU 双后端（开发者）",
     mono: "DOC.07 / BACKENDS",
     dev: true,
     blocks: [
       {
         kind: "table",
-        head: ["维度", "WebGL1（默认）", "WebGPU（实验）"],
+        head: ["维度", "WebGL2（默认）", "WebGPU（实验）"],
         rows: [
-          ["着色语言", "GLSL ES 1.00（`src/shaders.js`）", "WGSL（`src/webgpu.js`）"],
+          ["着色语言", "GLSL ES 3.00（`src/shaders.js`）", "WGSL（`src/webgpu.js`）"],
           ["模糊", "13-tap 泊松高斯 1–4 次 ping-pong FBO", "独立模糊前置通道，同一个 13-tap 内核"],
           ["超分 / SSAA", "8 种超分 + 2×2 / 4×4 SSAA", "未实现"],
-          ["初始化失败", "—", "`createRenderer()` 自动回落 WebGL1"],
+          ["初始化失败", "—", "`createRenderer()` 自动回落 WebGL2"],
           ["运行中丢失", "`onFault(\"lost\")` → L5 静态薄纱", "`device.lost` → `onFault(\"lost\")`"],
           ["按需挂起", "已接入", "尚未接入"],
         ],
@@ -394,7 +394,7 @@ const stopBudget = createBudgetGuard({ renderer: glass, fps: () => preset.fps, t
 const glass = await createRenderer({
   mode: "webgpu",
   container,
-  fallbackToWebGL: true,   // default: 尝试 WebGPU，失败自动回落 WebGL1
+  fallbackToWebGL: true,   // default: 尝试 WebGPU，失败自动回落 WebGL2
   onLog: (msg) => console.log(msg)
 });
 if (!glass) showStaticFallback();`,
@@ -404,7 +404,7 @@ if (!glass) showStaticFallback();`,
         tone: "warn",
         title: "接口差异",
         text:
-          "WebGPU 后端暴露同一组 `start / stop / dispose / setParams / setTargetFps / setAutoScale / setPaused / wake / setWallpaper / hasTexture / benchmark / stats`，但没有 `setUpscale`、`setWallpaperCanvas` 与 `flow = 0` 按需挂起。需要 FSR1 / SSAA 或极省电时请使用 WebGL1。",
+          "WebGPU 后端暴露同一组 `start / stop / dispose / setParams / setTargetFps / setAutoScale / setPaused / wake / setWallpaper / hasTexture / benchmark / stats`，但没有 `setUpscale`、`setWallpaperCanvas` 与 `flow = 0` 按需挂起。需要 FSR1 / SSAA 或极省电时请使用 WebGL2。",
       },
     ],
   },
@@ -418,9 +418,9 @@ if (!glass) showStaticFallback();`,
         kind: "table",
         head: ["导出", "模块", "说明"],
         rows: [
-          ["`createLiquidCanvas(options)`", "`webgl.js`", "WebGL1 渲染器；无 WebGL 时返回 `null`"],
+          ["`createLiquidCanvas(options)`", "`webgl.js`", "WebGL2 渲染器（GLSL ES 3.00、VAO、RGBA8）；无法创建 WebGL2 时返回 `null`"],
           ["`createWebGpuCanvas(options)`", "`webgpu.js`", "WebGPU 实验后端；不支持时返回 `null`"],
-          ["`createRenderer(options)`", "`renderer.js`", "按 `mode` 选后端，WebGPU 失败自动回落 WebGL1（异步）"],
+          ["`createRenderer(options)`", "`renderer.js`", "按 `mode` 选后端，WebGPU 失败自动回落 WebGL2（异步）"],
           ["`createUpscaler(gl)`", "`upscale.js`", "8 种超分 + SSAA `boxDown()`，可单独复用"],
           ["`VERTEX_SHADER` / `FRAGMENT_SHADER` / `BLUR_FRAGMENT_SHADER`", "`shaders.js`", "原始 GLSL 字符串"],
           ["`measureInk` / `decideInk` / `isBlackSwap` / `createBlackWatch`", "`ink.js` / `capture.js`", "壁纸采样与黑帧守卫"],
@@ -456,7 +456,7 @@ if (!glass) showStaticFallback();`,
     blocks: [
       {
         kind: "p",
-        text: "`renderer.stats()` 返回结构示例（WebGL1）：",
+        text: "`renderer.stats()` 返回结构示例（WebGL2）：",
       },
       {
         kind: "code",
@@ -530,13 +530,13 @@ if (!glass) showStaticFallback();`,
           {
             q: "这是 DSH Theme Engine 的 fork 吗？",
             a: [
-              "不是。liquid-glass-js 只提取了「液态玻璃背景」相关的渲染与墨色逻辑（着色器、WebGL1 渲染器、超分 / SSAA、WebGPU 后端、墨色 token、性能守卫），去掉了 DSH 插件系统、桌面捕获、壁纸中枢、灵动岛与宿主路由。",
+              "不是。liquid-glass-js 只提取了「液态玻璃背景」相关的渲染与墨色逻辑（着色器、WebGL2 渲染器、超分 / SSAA、WebGPU 后端、墨色 token、性能守卫），去掉了 DSH 插件系统、桌面捕获、壁纸中枢、灵动岛与宿主路由。",
               "原 DSH-Theme-Engine 仓库保持完整、未被删改；两边是源码提取关系，见仓库 NOTICE。",
             ],
           },
           {
             q: "为什么叫 ssaa 的设置在代码里叫 msaa？",
-            a: ["为了兼容 DSH 原插件的持久化设置键 `msaa`。实现上 WebGL1 没有硬件 MSAA FBO，用的是 2×2 / 4×4 超采样 + box 解析。"],
+            a: ["为了兼容 DSH 原插件的持久化设置键 `msaa`。实现上沿用历史的 SSAA 超采样（2×2 / 4×4 渲染 + `boxDown()` 精确块平均），在 WebGL2 下输出与旧版保持一致。"],
           },
           {
             q: "为什么 setUpscale({ mode: \"fsr1\", msaa: 4 }) 最后没有开 SSAA？",
@@ -548,7 +548,7 @@ if (!glass) showStaticFallback();`,
           },
           {
             q: "WebGPU 模式为什么没有 FSR1 / SSAA？",
-            a: ["提取自原插件的实验后端：后处理管线只在 WebGL1 路径实现。`createRenderer` 在 WebGPU 初始化失败时会自动回落 WebGL1；需要 FSR1 / SSAA 请直接用 WebGL1。"],
+            a: ["提取自原插件的实验后端：后处理管线只在 WebGL2 路径实现。`createRenderer` 在 WebGPU 初始化失败时会自动回落 WebGL2；需要 FSR1 / SSAA 请直接用 WebGL2。"],
           },
           {
             q: "可以直接用于商业项目吗？",

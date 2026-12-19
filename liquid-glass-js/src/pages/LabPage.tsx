@@ -41,13 +41,13 @@ const QUIZ: QuizQuestion[] = [
     id: "ssaa",
     question: "liquid-glass-js 里的「SSAA 4×4」是怎么实现的？",
     options: [
-      "WebGL1 硬件 MSAA 扩展 4×",
+      "WebGL2 硬件 MSAA 扩展 4×",
       "内部 4× 渲染，boxDown() 对精确 4×4 texel 块做 16 点平均",
       "先 FSR1 放大 4 倍再锐化",
       "四次双线性采样取平均",
     ],
     answer: 1,
-    explain: "WebGL1 没有通用的硬件 MSAA FBO；src/upscale.js 的 boxDown() 在 ratio ≥ 3 时对 16 个源 texel 求平均。",
+    explain: "实现沿用 SSAA：src/upscale.js 的 boxDown() 在 ratio ≥ 3 时对 16 个源 texel 求平均，而不是硬件 MSAA。",
   },
   {
     id: "fsr1",
@@ -136,7 +136,7 @@ export default function LabPage() {
       <PageHeader
         mono="LAB / 04"
         title="原理实验"
-        description="五个可交互实验，把液态玻璃背后的机制拆开看：自适应墨色、折射与霜密度、帧管线与性能守卫、FSR1 超分原理，以及直接调用库里真实 WebGL1 createUpscaler() 的超分与 SSAA 对比。每个实验遵循同一结构——一句话原理 → 交互演示 → 实时读数/图表 → 结论；开发者模式下多出可折叠的「开发者视角」（公式、伪代码、源码对应）。"
+        description="五个可交互实验，把液态玻璃背后的机制拆开看：自适应墨色、折射与霜密度、帧管线与性能守卫、FSR1 超分原理，以及直接调用库里真实 WebGL2 createUpscaler() 的超分与 SSAA 对比。每个实验遵循同一结构——一句话原理 → 交互演示 → 实时读数/图表 → 结论；开发者模式下多出可折叠的「开发者视角」（公式、伪代码、源码对应）。"
       >
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Badge variant="accent">5 个交互实验</Badge>
@@ -186,7 +186,7 @@ export default function LabPage() {
             <SectionHeading
               mono="BONUS / BACKENDS + QUIZ"
               title="加分项：双后端能力对比与数学小测验"
-              description="WebGL1 与 WebGPU 暴露同一组基础接口，但内部实现、异常路径与省电能力不同；下面三题检查你有没有把前面的原理实验真正看懂。"
+              description="WebGL2 与 WebGPU 暴露同一组基础接口，但内部实现、异常路径与省电能力不同；下面三题检查你有没有把前面的原理实验真正看懂。"
             />
           </Reveal>
 
@@ -194,11 +194,11 @@ export default function LabPage() {
             <Reveal>
               <div className="overflow-x-auto rounded-xl border border-border bg-card">
                 <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-                  <caption className="sr-only">WebGL1 与 WebGPU 后端能力对比表</caption>
+                  <caption className="sr-only">WebGL2 与 WebGPU 后端能力对比表</caption>
                   <thead>
                     <tr className="border-b border-border bg-secondary/40 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
                       <th scope="col" className="px-4 py-3 font-medium">维度</th>
-                      <th scope="col" className="px-4 py-3 font-medium">WebGL1</th>
+                      <th scope="col" className="px-4 py-3 font-medium">WebGL2</th>
                       <th scope="col" className="px-4 py-3 font-medium">WebGPU</th>
                     </tr>
                   </thead>
@@ -230,7 +230,7 @@ export default function LabPage() {
         </section>
 
         <p className="mt-10 rounded-xl border border-dashed border-border bg-secondary/30 p-4 text-xs leading-relaxed text-muted-foreground">
-          关于数据：EXP.06 直接运行 vendored 的 `createUpscaler()`（真实 WebGL1 GLSL）；其余实验的读数、图表与日志在浏览器内由前端按公开公式或示意模型实时计算（Simulated / 教学近似），不代表你在目标设备上的真实性能；与源码对应的常量、公式和文件路径已在各实验的「开发者视角」中标注。
+          关于数据：EXP.06 直接运行 vendored 的 `createUpscaler()`（真实 WebGL2 GLSL）；其余实验的读数、图表与日志在浏览器内由前端按公开公式或示意模型实时计算（Simulated / 教学近似），不代表你在目标设备上的真实性能；与源码对应的常量、公式和文件路径已在各实验的「开发者视角」中标注。
         </p>
       </div>
     </>

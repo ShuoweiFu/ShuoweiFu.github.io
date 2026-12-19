@@ -21,7 +21,7 @@ export function Footer() {
             <span className="text-sm font-semibold">liquid-glass-js</span>
           </div>
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-            把一块会流动的玻璃放进任何网页。从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL1 / WebGPU、FSR1 超分、SSAA 与自适应墨色，零依赖纯 ESM。
+            把一块会流动的玻璃放进任何网页。从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL2 / WebGPU、FSR1 超分、SSAA 与自适应墨色，零依赖纯 ESM。
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground">
             <span data-testid="footer-version">版本 {VERSION_DISPLAY}</span>

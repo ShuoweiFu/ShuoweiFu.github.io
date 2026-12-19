@@ -34,7 +34,7 @@ const SNIPPETS = [
     code: `import { createRenderer } from "liquid-glass-js";
 
 const glass = await createRenderer({
-  mode: "webgpu",          // 失败自动回落 WebGL1
+  mode: "webgpu",          // 失败自动回落 WebGL2
   fallbackToWebGL: true,
   container: document.getElementById("stage"),
   onInk: (sample) => console.log("ink probe", sample),
@@ -151,7 +151,7 @@ export function HomePage() {
                     </>
                   }
                 >
-                  域扭曲、指针涟漪、色散、焦散与扫光都在片元着色器里实时计算；在 WebGL1 上即可运行，文字颜色由
+                  域扭曲、指针涟漪、色散、焦散与扫光都在片元着色器里实时计算；在 WebGL2 上运行（GLSL ES 3.00），文字颜色由
                   decideInk() 按 WCAG 对比度自动选择。
                 </GlassPanel>
               </GlassBackdrop>
@@ -365,7 +365,7 @@ export function HomePage() {
               <MonoLabel>SYS.05 / NEXT</MonoLabel>
               <h2 className="text-2xl font-semibold">先在浏览器里摸一摸这块玻璃</h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                交互演示直接运行本仓库提取出的液体玻璃渲染器：8 种超分模式、2×2 / 4×4 SSAA、WebGL1 / WebGPU 双后端与自适应墨色读数，全部真实生效。
+                交互演示直接运行本仓库提取出的液体玻璃渲染器：8 种超分模式、2×2 / 4×4 SSAA、WebGL2 / WebGPU 双后端与自适应墨色读数，全部真实生效。
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
                 <Badge variant="accent">真实 WebGL 渲染</Badge>

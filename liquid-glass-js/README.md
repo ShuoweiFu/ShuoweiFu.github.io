@@ -9,11 +9,11 @@
 | 路由 | 页面 | 内容 |
 | --- | --- | --- |
 | `#/` | 首页 | 定位、要解决的问题、8 项核心能力、三段接入代码、三步上手、运行环境 |
-| `#/demo` | 交互演示 | 真实 liquid-glass-js 渲染器：4 套自绘壁纸 + 上传、全部外观参数、8 种超分、2×2/4×4 SSAA（互斥）、WebGL1/WebGPU、导出状态 JSON 与实时读数与自适应墨色卡片；开发者模式额外显示管线阶段条、守卫日志、state JSON 与着色器源码 |
+| `#/demo` | 交互演示 | 真实 liquid-glass-js 渲染器：4 套自绘壁纸 + 上传、全部外观参数、8 种超分、2×2/4×4 SSAA（互斥）、WebGL2/WebGPU、导出状态 JSON 与实时读数与自适应墨色卡片；开发者模式额外显示管线阶段条、守卫日志、state JSON 与着色器源码 |
 | `#/features` | 特性与管线 | 可点击的渲染管线图、可筛选特性矩阵（用户/开发者列）、超分与 SSAA 表、参数表、硬件档位与五层守卫、双后端对比 |
 | `#/lab` | 原理实验 | EXP.01 自适应墨色、EXP.02 折射与霜密度、EXP.03 帧管线与性能守卫、EXP.04 FSR1 原理（CPU 近似）、EXP.05 **真实** `createUpscaler()` 超分与 SSAA 对比；另有后端对比与小测验 |
 | `#/docs` | 技术文档 | 快速开始、配置与使用、渲染管线、超分与 SSAA、自适应墨色、性能与档位、双后端、API 速查、开发者附录、FAQ |
-| `#/changelog` | 更新日志 | v1.0.0 提取发布与上游基线（来源版本、条目均来自真实仓库事实） |
+| `#/changelog` | 更新日志 | v1.1.0 WebGL2 迁移、v1.0.0 提取发布与上游基线（来源版本、条目均来自真实仓库事实） |
 
 全局：
 
@@ -46,6 +46,6 @@ npm run build-storybook:liquid-glass
 
 ## 说明：模拟与真实
 
-- `#/demo` 与实验 EXP.05 运行的是 `src/vendor/liquid-glass/` 中的真实 `liquid-glass-js` 源码（WebGL1/WebGPU 渲染器、`createUpscaler()`）。
+- `#/demo` 与实验 EXP.05 运行的是 `src/vendor/liquid-glass/` 中的真实 `liquid-glass-js` 源码（WebGL2/WebGPU 渲染器、`createUpscaler()`）。
 - EXP.01–04 为前端模拟或教学近似，页面内均标注了「Simulated / 模拟」及对应公式与源码路径。
 - 所有壁纸（极光 / 深海 / 纸墨 / 霓虹夜）由本站 Canvas2D 自绘，不引用外链图片。

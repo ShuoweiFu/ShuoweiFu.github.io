@@ -1,10 +1,10 @@
 export const LIBRARY = {
   name: "liquid-glass-js",
-  version: "1.0.0",
-  versionDisplay: "v1.0.0",
+  version: "1.1.0",
+  versionDisplay: "v1.1.0",
   license: "Apache-2.0",
   description:
-    "Standalone liquid-glass background renderer extracted from DSH-Theme-Engine: WebGL1 liquid shader, 13-tap blur prepass, FSR1/TAAU upscalers, 2x2/4x4 SSAA, WebGPU backend, adaptive ink tokens and five-layer performance guards.",
+    "Standalone liquid-glass background renderer extracted from DSH-Theme-Engine: WebGL2 (GLSL ES 3.00) liquid shader, 13-tap blur prepass, FSR1/TAAU upscalers, 2x2/4x4 SSAA, WebGPU backend, adaptive ink tokens and five-layer performance guards.",
   repoUrl: "https://github.com/ShuoweiFu/liquid-glass-js",
   sourceRepoUrl: "https://github.com/ShuoweiFu/DSH-Theme-Engine",
   sourceVersionDisplay: "v.26.12.13.195053",
@@ -37,7 +37,7 @@ export const HERO = {
   title: "liquid-glass-js",
   tagline: "把一块会流动的玻璃放进任何网页。",
   subtitle:
-    "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL1 液态着色器、13-tap 泊松高斯模糊预通道、FSR1 超分、2×2 / 4×4 SSAA、WebGPU 实验后端、自适应墨色 token 与五层性能守卫。零依赖、纯 ESM。",
+    "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL2（GLSL ES 3.00）液态着色器、13-tap 泊松高斯模糊预通道、FSR1 超分、2×2 / 4×4 SSAA、WebGPU 实验后端、自适应墨色 token 与五层性能守卫。零依赖、纯 ESM。",
   cloneCommand: "git clone https://github.com/ShuoweiFu/liquid-glass-js.git",
   installCommand: "npm install ./liquid-glass-js",
   snippet: `import { createLiquidCanvas } from "liquid-glass-js";
@@ -109,7 +109,7 @@ export const CAPABILITIES: CapabilityCard[] = [
   {
     index: "01",
     title: "液态玻璃着色器",
-    summary: "域扭曲、指针涟漪、红蓝色散、双正弦焦散、扫光、饱和度与压暗；GLSL ES 1.00，WebGL1 即可运行。",
+    summary: "域扭曲、指针涟漪、红蓝色散、双正弦焦散、扫光、饱和度与压暗；GLSL ES 3.00，运行在 WebGL2 片元着色器上。",
     mono: "LIQUID SHADER",
     source: "src/shaders.js",
   },
@@ -130,14 +130,14 @@ export const CAPABILITIES: CapabilityCard[] = [
   {
     index: "04",
     title: "2×2 / 4×4 SSAA",
-    summary: "WebGL1 没有硬件 MSAA FBO，改用超采样渲染 + 精确块盒式平均；与超分互斥，4×4 受 16 MP 预算限制。",
+    summary: "沿用历史 msaa 语义的 SSAA：超采样渲染 + 精确块盒式平均；与超分互斥，4×4 受 16 MP 预算限制。",
     mono: "SSAA",
     source: "src/upscale.js boxDown() · src/webgl.js",
   },
   {
     index: "05",
     title: "WebGPU 实验后端",
-    summary: "WGSL 重写同一套屏幕空间管线与 13-tap 模糊；拿不到 adapter / device 时自动回落 WebGL1。",
+    summary: "WGSL 重写同一套屏幕空间管线与 13-tap 模糊；拿不到 adapter / device 时自动回落 WebGL2。",
     mono: "WEBGPU",
     source: "src/webgpu.js · src/renderer.js",
   },
@@ -197,7 +197,7 @@ export const STEPS: StepItem[] = [
 ]
 
 export const REQUIREMENTS = [
-  { item: "运行环境", value: "任何支持 WebGL1 的浏览器（现代桌面 / 移动浏览器均可）" },
+  { item: "运行环境", value: "任何支持 WebGL2 的浏览器（现代桌面 / 移动浏览器均可）" },
   { item: "WebGPU", value: "可选；仅在 mode = \"webgpu\" 且浏览器提供 navigator.gpu 时启用" },
   { item: "Node.js", value: "≥ 20（仅运行单元测试 / 工具需要；库本身零依赖）" },
   { item: "框架", value: "无要求：原生 JS、React、Vue、Svelte 均可直接调用" },
@@ -241,10 +241,10 @@ export const TIERS: TierRow[] = [
     name: "火神狂暴档",
     label: "高端独显",
     gpu: "RTX 40 / 50、RTX A、RX 9000、Arc B",
-    backend: "WebGPU（回落 WebGL）",
+    backend: "WebGPU（回落 WebGL2）",
     fps: 144,
     dynamicScale: false,
-    note: "请求 high-performance GPU，关闭动态分辨率；WebGPU 不可用时回落 WebGL1。",
+    note: "请求 high-performance GPU，关闭动态分辨率；WebGPU 不可用时回落 WebGL2。",
   },
 ]
 
@@ -290,17 +290,17 @@ export const GUARD_LAYERS = [
   { layer: "L1", name: "生命周期熔断", body: "页面隐藏 / 失焦 → setPaused(\"window\", true) 立刻停 rAF；恢复后 300 ms 防抖再启动。", source: "src/guard.js attachWindowGuard() · src/webgl.js setPaused()" },
   { layer: "L2", name: "帧率上限", body: "setTargetFps(0…240)：按硬件档位 30 / 60 / 144，或手动指定；0 = 不限制。", source: "src/webgl.js setTargetFps() · src/config.js PRESETS" },
   { layer: "L3", name: "动态分辨率", body: "连续慢帧（gap > max(34 ms, 1.6×目标间隔)）累计 10 次 → 1.0→0.8→0.65→0.5；连续 300 个流畅帧逐级升回。", source: "src/webgl.js adapt() · SCALES" },
-  { layer: "L4", name: "按需渲染（WebGL）", body: "flow ≤ 0.02 时 1.5 s 后完全挂起；pointerdown / wheel / wake() 立即唤醒。", source: "src/webgl.js armIdle() / wake()" },
+  { layer: "L4", name: "按需渲染（WebGL2）", body: "flow ≤ 0.02 时 1.5 s 后完全挂起；pointerdown / wheel / wake() 立即唤醒。", source: "src/webgl.js armIdle() / wake()" },
   { layer: "L5", name: "逃生舱", body: "webglcontextlost → onFault(\"lost\")，冻结 GPU 切静态薄纱；10 分钟内第二次丢失由 createContextGuard() 触发禁用。", source: "src/webgl.js onFault · src/guard.js createContextGuard()" },
   { layer: "L6", name: "证据式回滚", body: "手动帧率超过安全档且连续 5 秒超预算 → createBudgetGuard() 回调，回落到该档位的安全预设。", source: "src/guard.js createBudgetGuard()" },
 ]
 
 export const BACKEND_COMPARE: [string, string, string][] = [
   ["状态", "默认 / 推荐", "实验"],
-  ["着色语言", "GLSL ES 1.00（src/shaders.js）", "WGSL（src/webgpu.js）"],
+  ["着色语言", "GLSL ES 3.00（src/shaders.js）", "WGSL（src/webgpu.js）"],
   ["模糊", "13-tap 泊松高斯，1–4 次 ping-pong FBO", "独立模糊前置通道（同一 13-tap 内核）"],
-  ["超分 / SSAA", "8 种超分模式 + 2×2 / 4×4 SSAA", "未实现（后处理只在 WebGL1 路径）"],
-  ["初始化失败", "—", "无 navigator.gpu / adapter / device → createRenderer() 自动回落 WebGL1"],
+  ["超分 / SSAA", "8 种超分模式 + 2×2 / 4×4 SSAA", "未实现（后处理只在 WebGL2 路径）"],
+  ["初始化失败", "—", "无 navigator.gpu / adapter / device → createRenderer() 自动回落 WebGL2"],
   ["运行中丢失", "onFault(\"lost\") → L5 静态薄纱", "device.lost → onFault(\"lost\")"],
   ["flow = 0 按需挂起", "已接入（1.5 s 后挂起，wake 唤醒）", "尚未接入"],
   ["对上层接口", "start / stop / dispose / setParams / setUpscale / … / stats", "同一组接口（无 setUpscale / setWallpaperCanvas）"],

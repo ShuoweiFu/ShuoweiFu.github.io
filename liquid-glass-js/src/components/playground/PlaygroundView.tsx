@@ -233,7 +233,7 @@ export function PlaygroundView() {
         }
         if (!next) {
           if (!cancelled) {
-            pushLog("warn", "WebGPU 初始化失败 / 不可用 → 自动回落 WebGL1")
+            pushLog("warn", "WebGPU 初始化失败 / 不可用 → 自动回落 WebGL2")
             setBackend("webgl")
           }
           return
@@ -247,7 +247,7 @@ export function PlaygroundView() {
       }
       if (!next) {
         setUnavailable(true)
-        pushLog("warn", "WebGL 上下文不可用：当前浏览器无法运行液态玻璃渲染器")
+        pushLog("warn", "WebGL2 上下文不可用：当前浏览器无法运行液态玻璃渲染器")
         return
       }
       renderer = next
@@ -259,7 +259,7 @@ export function PlaygroundView() {
       setReadyTick((tick) => tick + 1)
       pushLog(
         "info",
-        `renderer ready · ${next.canvas.dataset.liquidGlass === "gpu" ? "webgpu" : "webgl1"} · tier=${hw.tier} · DPR_CAP=1.5`,
+        `renderer ready · ${next.canvas.dataset.liquidGlass === "gpu" ? "webgpu" : "webgl2"} · tier=${hw.tier} · DPR_CAP=1.5`,
       )
     }
 
@@ -505,7 +505,7 @@ export function PlaygroundView() {
       ]
 
   const stateSnapshot = {
-    library: "liquid-glass-js@1.0.0",
+    library: "liquid-glass-js@1.1.0",
     backend,
     preset,
     params: {
@@ -547,13 +547,13 @@ export function PlaygroundView() {
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14]/80 p-6 text-center text-sm text-white/80">
             <div className="max-w-sm rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur">
               <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[#22d3ee] uppercase">L5 ESCAPE HATCH</div>
-              WebGL 上下文丢失：渲染器已冻结并切换到静态薄纱遮罩。刷新页面可重新创建上下文。
+              WebGL2 上下文丢失：渲染器已冻结并切换到静态薄纱遮罩。刷新页面可重新创建上下文。
             </div>
           </div>
         ) : null}
         {unavailable && !faulted ? (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14] p-6 text-center text-sm text-white/80">
-            当前浏览器无法创建 WebGL 上下文，交互演示不可用。
+            当前浏览器无法创建 WebGL2 上下文，交互演示不可用。
           </div>
         ) : null}
 
@@ -837,7 +837,7 @@ export function PlaygroundView() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="webgl">WebGL1（完整功能）</SelectItem>
+                    <SelectItem value="webgl">WebGL2（完整功能）</SelectItem>
                     <SelectItem value="webgpu">WebGPU（实验，WGSL）</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1050,7 +1050,7 @@ export function PlaygroundView() {
             </header>
             <details className="group rounded-lg border border-border bg-secondary/25 p-3">
               <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none group-open:text-foreground">
-                FRAGMENT_SHADER · 液态主着色器（GLSL ES 1.00）
+                FRAGMENT_SHADER · 液态主着色器（GLSL ES 3.00）
               </summary>
               <div className="mt-3">
                 <CodeBlock code={FRAGMENT_SHADER} title="FRAGMENT_SHADER" copyKey="pg-frag" maxHeight={340} />

@@ -73,13 +73,13 @@ export default function FeaturesPage() {
         description={
           <>
             从纹理上传到屏幕输出，liquid-glass-js 的每一段管线都能在 <code className="font-mono text-xs">src/</code>{" "}
-            里找到对应实现：13-tap 泊松高斯预通道、GLSL ES 1.00 液态主着色器、8 种超分模式、2×2 / 4×4 SSAA
+            里找到对应实现：13-tap 泊松高斯预通道、GLSL ES 3.00 液态主着色器、8 种超分模式、2×2 / 4×4 SSAA
             盒式解析、WebGPU 实验后端与自适应墨色 token。
           </>
         }
       >
         <div className="flex flex-wrap gap-2 pt-1">
-          <Badge variant="accent">WebGL1 优先</Badge>
+          <Badge variant="accent">WebGL2 优先</Badge>
           <Badge variant="outline">WebGPU 实验后端</Badge>
           <Badge variant="outline">FSR1 · TAAU · Bicubic · Lanczos</Badge>
           <Badge variant="outline">SSAA 2×2 / 4×4</Badge>
@@ -162,7 +162,7 @@ export default function FeaturesPage() {
             <SectionHeading
               mono="SYS.03 / UPSCALE + SSAA"
               title="8 种超分模式与 2×2 / 4×4 SSAA"
-              description="全部在 WebGL1 内完成：没有计算着色器、没有 storage texture、没有依赖厂商扩展的硬件 MSAA FBO。超分与 SSAA 互斥使用。"
+              description="全部在 WebGL2（GLSL ES 3.00）内完成：没有计算着色器、没有 storage texture。msaa 沿用历史 SSAA 超采样实现，与超分互斥使用。"
             />
           </Reveal>
           <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
@@ -195,7 +195,7 @@ export default function FeaturesPage() {
                 </table>
               </div>
               <p className="mt-3 font-mono text-[10.5px] text-muted-foreground">
-                来源：src/upscale.js · src/webgl.js render() —— FSR1 为 AMD FidelityFX 的 MIT 许可 GLSL ES 1.00 移植。
+                来源：src/upscale.js · src/webgl.js render() —— FSR1 为 AMD FidelityFX 的 MIT 许可 GLSL ES 3.00 移植。
               </p>
             </Reveal>
 
@@ -208,7 +208,7 @@ export default function FeaturesPage() {
                   </div>
                   <h3 className="text-base font-semibold">为什么是 SSAA 而不是 MSAA</h3>
                   <p className="text-sm leading-relaxed text-muted-foreground">
-                    WebGL1 不能把多重采样 renderbuffer 挂到 FBO 上（除非依赖厂商扩展）。SSAA 是可移植的等价方案：主着色器以
+                    WebGL2 已支持多重采样 renderbuffer，但为了让 msaa 设置与旧版输出保持一致，仍沿用 SSAA 超采样方案：主着色器以
                     2× / 4× 分辨率渲染到 sceneTarget，再由 <code className="font-mono text-xs">boxDown()</code>{" "}
                     对一个输出像素对应的精确 2×2 / 4×4 源 texel 块做平均——不是一次双线性采样只看中心 4 个 texel。
                   </p>
@@ -356,17 +356,17 @@ setUpscale({ msaa: 4 })               // → off,  msaa 4`}
           <Reveal>
             <SectionHeading
               mono="SYS.06 / BACKENDS"
-              title="WebGL1 与 WebGPU 双后端"
+              title="WebGL2 与 WebGPU 双后端"
               description="两个后端暴露同一组基础接口，但内部实现、异常路径与省电能力不同；WebGPU 是实验性的。"
             />
           </Reveal>
           <div className="mt-8 overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-              <caption className="sr-only">WebGL1 与 WebGPU 后端能力对比</caption>
+              <caption className="sr-only">WebGL2 与 WebGPU 后端能力对比</caption>
               <thead>
                 <tr className="border-b border-border bg-secondary/40 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
                   <th scope="col" className="px-4 py-3 font-medium">维度</th>
-                  <th scope="col" className="px-4 py-3 font-medium">WebGL1（默认）</th>
+                  <th scope="col" className="px-4 py-3 font-medium">WebGL2（默认）</th>
                   <th scope="col" className="px-4 py-3 font-medium">WebGPU（实验）</th>
                 </tr>
               </thead>
