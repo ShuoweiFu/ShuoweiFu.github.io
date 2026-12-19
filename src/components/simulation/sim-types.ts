@@ -1,12 +1,15 @@
 /**
- * Shared types and presets for the browser simulation.
- * Everything here is a front-end mimic of the plugin — no DSH connection.
+ * Types and presets for the browser simulation.
+ *
+ * The simulation is a standalone webpage, but its parameters, defaults and
+ * WebGL pipeline mirror DSH-Theme-Engine (client/src/01-bootstrap.js,
+ * 05-ink.js, 08-shaders.js, 10-webgl.js) — no DSH connection is involved.
  */
 
 export type WallpaperId = "aurora" | "ocean" | "paper" | "neon" | "upload"
-export type PerfTier = "eco" | "balanced" | "performance" | "extreme"
 export type GlassTone = "light" | "dark"
 export type InkLock = "auto" | "dark" | "light"
+export type PresetId = "auto" | "igpu" | "balanced" | "beast"
 
 export interface PanelRect {
   /** CSS pixels relative to the canvas container, top-left origin */
@@ -16,83 +19,38 @@ export interface PanelRect {
   h: number
 }
 
+/** Mirrors the plugin's appearance / performance defaults (01-bootstrap.js DEFAULT_SETTINGS). */
 export interface SimParams {
   wallpaper: WallpaperId
+  /** 动画 = 着色器时间流动；静止 = 冻结时间、仅交互时重绘 */
   animated: boolean
-  refraction: number
+  /** 背景模糊 0–48 px（默认 10） */
   blur: number
-  frost: number
+  /** 背景饱和 1.0–2.4（默认 1.4） */
+  saturation: number
+  /** 液态流动 0–1.5（默认 0.9）；≤ 0.02 时 1.5 s 后按需挂起 */
+  flow: number
+  /** 壁纸压暗 0–0.6（默认 0.08） */
+  dim: number
+  /** 玻璃着色 0–1（默认 0.55，token 层） */
   tint: number
-  /** 0.25..0.92 — panel width as a fraction of the container width */
+  /** 霜面浓度 0–1（默认 0.34，token 层，唯一控制厚度的滑条） */
+  veil: number
+  /** 0.3..0.9 — panel width as a fraction of the container width */
   panelSize: number
   glassTone: GlassTone
   inkLock: InkLock
-  tier: PerfTier
+  /** 智能预设：auto 按显卡探测结果选择 */
+  preset: PresetId
+  /** 最大帧率：0 = 无限制 */
+  fps: number
+  /** 自动降分辨率（动态分辨率 1.0 → 0.8 → 0.65 → 0.5） */
+  autoScale: boolean
   paused: boolean
 }
 
-export interface TierConfig {
-  id: PerfTier
-  label: string
-  mono: string
-  /** target frame rate used for the guard budget; 0 = uncapped */
-  targetFps: number
-  budgetMs: number
-  maxDpr: number
-  scale: number
-  blurLevels: number
-  note: string
-}
-
-export const TIER_CONFIG: Record<PerfTier, TierConfig> = {
-  eco: {
-    id: "eco",
-    label: "节能",
-    mono: "ECO",
-    targetFps: 30,
-    budgetMs: 33.3,
-    maxDpr: 1,
-    scale: 0.6,
-    blurLevels: 1,
-    note: "渲染缩放 0.6 · 1 级模糊 · DPR 1",
-  },
-  balanced: {
-    id: "balanced",
-    label: "均衡",
-    mono: "BALANCED",
-    targetFps: 60,
-    budgetMs: 16.7,
-    maxDpr: 1.25,
-    scale: 0.8,
-    blurLevels: 2,
-    note: "渲染缩放 0.8 · 2 级模糊 · DPR 1.25",
-  },
-  performance: {
-    id: "performance",
-    label: "性能",
-    mono: "PERFORMANCE",
-    targetFps: 60,
-    budgetMs: 16.7,
-    maxDpr: 1.5,
-    scale: 1,
-    blurLevels: 3,
-    note: "渲染缩放 1.0 · 3 级模糊 · DPR 1.5",
-  },
-  extreme: {
-    id: "extreme",
-    label: "极致",
-    mono: "EXTREME",
-    targetFps: 0,
-    budgetMs: 8.3,
-    maxDpr: 2,
-    scale: 1,
-    blurLevels: 3,
-    note: "渲染缩放 1.0 · 3 级模糊 · DPR 2 · 不限帧",
-  },
-}
-
 export const WALLPAPERS: { id: WallpaperId; name: string; mono: string }[] = [
-  { id: "aurora", name: "极光", mono: "AURORA" },
+  { id: "aurora", name: "极光", mono: "AURORA BLOOM" },
   { id: "ocean", name: "深海", mono: "DEEP SEA" },
   { id: "paper", name: "纸墨", mono: "PAPER & INK" },
   { id: "neon", name: "霓虹夜", mono: "NEON NIGHT" },
@@ -102,32 +60,40 @@ export const WALLPAPERS: { id: WallpaperId; name: string; mono: string }[] = [
 export const DEFAULT_SIM_PARAMS: SimParams = {
   wallpaper: "aurora",
   animated: true,
-  refraction: 0.55,
   blur: 10,
-  frost: 0.34,
+  saturation: 1.4,
+  flow: 0.9,
+  dim: 0.08,
   tint: 0.55,
+  veil: 0.34,
   panelSize: 0.56,
   glassTone: "light",
   inkLock: "auto",
-  tier: "balanced",
+  preset: "auto",
+  fps: 30,
+  autoScale: true,
   paused: false,
 }
 
 export interface SimStats {
   kind: "webgl" | "canvas2d"
+  /** measured rendered frames per second (last ~1 s) */
   fps: number
-  /** average frame interval (rAF delta) in ms */
+  /** smoothed rAF tick gap (perf.frameGap in the plugin) */
   frameMs: number
-  /** CPU+GPU work measured around the draw call */
+  /** smoothed render cost ms (perf.ms in the plugin) */
   workMs: number
   renderWidth: number
   renderHeight: number
   canvasWidth: number
   canvasHeight: number
   frames: number
-  guardLevel: number
-  guardScale: number
-  blurLevels: number
+  /** 动态分辨率当前倍率：SCALES[scaleIndex] */
+  scale: number
+  scaleIndex: number
+  autoScale: boolean
+  blurPasses: number
+  blurRadius: number
   stages: {
     capture: number
     upload: number
@@ -136,7 +102,8 @@ export interface SimStats {
     present: number
   }
   animating: boolean
-  /** history of recent frame intervals for the sparkline (ms) */
+  idle: boolean
+  /** recent rAF gaps (ms) for the sparkline */
   history: number[]
 }
 
@@ -146,16 +113,23 @@ export interface GuardEvent {
   layer: "L1" | "L2" | "L3" | "L4" | "L5" | "INFO"
   tone: "info" | "down" | "up" | "warn"
   text: string
-  /** guard level after the event */
   level: number
 }
 
 export interface InkSample {
+  /** luminance sampled from the rendered glass pixels (readPixels) */
   luminance: number
+  /** effective ink after the manual lock */
   ink: "dark" | "light"
   ratio: number
   withBlack: number
   withWhite: number
+  /** plugin decideInk() output on the wallpaper content luminance */
+  autoInk: "dark" | "light"
+  contentLuminance: number
+  /** veil the user asked for vs veil after the plugin's 7:1 floor */
+  veilUser: number
+  veilEffective: number
   at: number
 }
 
@@ -166,24 +140,22 @@ export interface SimEngineCallbacks {
   onContextLost?: () => void
 }
 
+export interface WallpaperSource {
+  source: HTMLCanvasElement
+  width: number
+  height: number
+}
+
 export interface SimEngine {
   readonly kind: "webgl" | "canvas2d"
   setParams(params: SimParams): void
   setPanel(rect: PanelRect): void
   setPointer(x: number, y: number, active: boolean): void
-  setWallpaperImage(image: ImageBitmap | HTMLImageElement | null): void
-  /** Force one redraw (e.g. after a drag starts while paused). */
+  setWallpaper(source: WallpaperSource): void
+  /** Force one redraw (e.g. after a drag while paused / idle). */
   wake(): void
   dispose(): void
 }
 
-/** Guard ladder used by the simulated five-layer protector (dynamic resolution part). */
-export const GUARD_LEVELS = [
-  { scale: 1, blurDelta: 0, skipMod: 1, label: "L0 全速" },
-  { scale: 0.8, blurDelta: 0, skipMod: 1, label: "L1 渲染缩放 0.80" },
-  { scale: 0.65, blurDelta: -1, skipMod: 1, label: "L2 缩放 0.65 · 模糊 -1 级" },
-  { scale: 0.5, blurDelta: -1, skipMod: 2, label: "L3 缩放 0.50 · 隔帧采样" },
-] as const
-
 export const SIM_DISCLAIMER =
-  "模拟演示 / Simulated — 画面、帧时间、管线耗时、墨色读数与守卫日志全部由浏览器前端生成并模拟，不连接本地 DSH，也不代表插件在真实桌面上的采集数据。"
+  "模拟演示 / Simulated — 实时模拟直接复用了 DSH-Theme-Engine 的 GLSL 着色器（client/src/08-shaders.js）与渲染参数，但壁纸为本站自绘图片、桌面采集与管线耗时/守卫日志为前端模拟，不连接本地 DSH，也不代表插件在真实桌面上的采集数据。"

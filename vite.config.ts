@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { syncPluginInfo } from './scripts/sync-plugin-info.mjs'
+import { syncPluginCode } from './scripts/sync-plugin-code.mjs'
 
 /** Refresh version + changelog facts from the sibling plugin repo when it is present. */
 function pluginMetaPlugin(): Plugin {
@@ -11,6 +12,7 @@ function pluginMetaPlugin(): Plugin {
     buildStart() {
       try {
         syncPluginInfo({ quiet: true })
+        syncPluginCode({ quiet: true })
       } catch (error) {
         this.warn(`[sync-plugin-meta] skipped: ${(error as Error).message}`)
       }
