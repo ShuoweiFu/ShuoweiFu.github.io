@@ -1,5 +1,14 @@
 # DSH Theme Engine 官网（GitHub Pages 静态站）
 
+> **双站点共存说明**：本仓库同时承载两个**互相隔离**的静态站点，构建都输出在 `dist/` 下，由同一个 GitHub Pages artifact 发布：
+>
+> | 子路径 | 站点 | 源码 | 说明 |
+> | --- | --- | --- | --- |
+> | `/dsh-theme-engine/` | DSH Theme Engine 官网 | 仓库根目录（本 README） | 保持原样，不改动 |
+> | `/liquid-glass-js/` | liquid-glass-js 官网 | `liquid-glass-js/` 子目录（[说明](liquid-glass-js/README.md)） | 从 DSH Theme Engine 提取的独立液态玻璃背景引擎站点 |
+>
+> 根路径 `/` 是一个指向两个站点的目录页。两个站点各自使用 `base: './'`、独立 hash 路由、独立 `localStorage` 键（`dsh-site-*` 与 `liquid-glass-site-*`）与独立资源文件，互不影响。`npm run build` 会依次构建两者（`vite build` → 根站点；`npm run build:liquid-glass` → `dist/liquid-glass-js/`），`scripts/postbuild.mjs` 生成根落地页并检查两份产物。`liquid-glass-js` 分支上的工作只新增 `liquid-glass-js/` 与双站点构建脚本，不删除或改写 DSH 站点代码。
+
 DSH-Theme-Engine（`dsh-theme-engine`）的 GitHub Pages 官方网站：Vite + React 19 + TypeScript + Tailwind CSS v4，全静态、无后端、Hash 路由，支持浅色/深色主题与「用户模式 ⇄ 开发者模式」双信息密度切换。
 
 > 事实来源：`D:\Deepseek\DSH-Theme-Engine` 仓库的 `README.md`、`docs/DETAIL.md`、`package.json`、`index.js`、`host/*.js`、`client/src/*.js`、`locale/*.json`、`tests/*.mjs` 与 git tag。网站上的版本号、tag 时间线与源码路径都来自该仓库；实时模拟的玻璃直接运行插件的原版着色器与纯函数（verbatim 复制，见 `scripts/sync-plugin-code.mjs`），其余数值与原理实验数据由前端生成并明确标注「模拟演示 / Simulated」。

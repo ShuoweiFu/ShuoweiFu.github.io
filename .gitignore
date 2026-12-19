@@ -27,3 +27,5 @@ dist-ssr
 storybook-static
 test-results
 playwright-report
+
+test-results-liquid-glass

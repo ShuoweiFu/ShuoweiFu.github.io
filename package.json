@@ -7,13 +7,19 @@
   "scripts": {
     "sync:plugin": "node scripts/sync-plugin-info.mjs && node scripts/sync-plugin-code.mjs",
     "dev": "vite",
+    "dev:liquid-glass": "vite --config liquid-glass-js/vite.config.ts",
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -b && vite build && node scripts/postbuild.mjs",
+    "build": "tsc -b && vite build && npm run build:liquid-glass && node scripts/postbuild.mjs",
+    "build:liquid-glass": "tsc -b liquid-glass-js/tsconfig.json && vite build --config liquid-glass-js/vite.config.ts",
     "preview": "vite preview",
+    "preview:liquid-glass": "vite preview --config liquid-glass-js/vite.config.ts",
     "lint": "oxlint",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test:e2e": "playwright test"
+    "storybook:liquid-glass": "storybook dev -c liquid-glass-js/.storybook -p 6007",
+    "build-storybook:liquid-glass": "storybook build -c liquid-glass-js/.storybook",
+    "test:e2e": "playwright test",
+    "test:e2e:liquid-glass": "playwright test --config liquid-glass-js/playwright.config.ts"
   },
   "dependencies": {
     "@floating-ui/react": "^0.27.20",

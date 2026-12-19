@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
  * Assemble the GitHub Pages artifact for the user site repo
- * (ShuoweiFu.github.io), so the site lives at
- *   https://shuoweifu.github.io/dsh-theme-engine/
+ * (ShuoweiFu.github.io). Two sites coexist, isolated by sub-path:
  *
- *   dist/index.html            → root redirect to ./dsh-theme-engine/ (keeps hash)
+ *   dist/index.html            → neutral landing page linking both sites
  *   dist/.nojekyll
- *   dist/dsh-theme-engine/…    → the Vite build (base: './')
+ *   dist/dsh-theme-engine/…    → DSH Theme Engine site   (https://shuoweifu.github.io/dsh-theme-engine/)
+ *   dist/liquid-glass-js/…     → liquid-glass-js site    (https://shuoweifu.github.io/liquid-glass-js/)
+ *
+ * Each site is built with base: './', keeps its own hash routes, its own
+ * localStorage keys and its own asset chunks, so neither can affect the other.
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -14,32 +17,83 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
-const siteDir = join(dist, "dsh-theme-engine");
+const sites = [
+  {
+    dir: "dsh-theme-engine",
+    title: "DSH Theme Engine",
+    tagline: "桌面在玻璃后面，壁纸归你管。",
+    desc: "DeepSeek Harness 桌面端主题引擎插件官网：实时模拟、产品细节、原理实验、技术文档与更新日志。",
+    tag: "GLASS PLUGIN",
+  },
+  {
+    dir: "liquid-glass-js",
+    title: "liquid-glass-js",
+    tagline: "把一块会流动的玻璃放进任何网页。",
+    desc: "从 DSH Theme Engine 提取的独立液态玻璃背景引擎：WebGL1 / WebGPU、FSR1 超分、SSAA、自适应墨色与五层性能守卫。",
+    tag: "GLASS ENGINE",
+  },
+];
 
-if (!existsSync(join(siteDir, "index.html"))) {
-  console.error("[postbuild] dist/dsh-theme-engine/index.html missing — run vite build first.");
-  process.exit(1);
+for (const site of sites) {
+  if (!existsSync(join(dist, site.dir, "index.html"))) {
+    console.error(`[postbuild] dist/${site.dir}/index.html missing — run the site build first.`);
+    process.exit(1);
+  }
 }
 
-const redirect = `<!doctype html>
+const cards = sites
+  .map(
+    (site) => `        <a class="card" href="./${site.dir}/">
+          <span class="tag">${site.tag}</span>
+          <h2>${site.title}</h2>
+          <p class="tagline">${site.tagline}</p>
+          <p class="desc">${site.desc}</p>
+          <span class="go">进入 ${site.title} →</span>
+        </a>`,
+  )
+  .join("\n");
+
+const landing = `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DSH Theme Engine</title>
-    <meta http-equiv="refresh" content="0; url=./dsh-theme-engine/" />
-    <link rel="canonical" href="https://shuoweifu.github.io/dsh-theme-engine/" />
-    <script>
-      // Keep the hash route when someone lands on the root with #/lab etc.
-      location.replace("./dsh-theme-engine/" + location.search + location.hash);
-    </script>
+    <title>ShuoweiFu · 站点目录</title>
+    <meta name="description" content="ShuoweiFu 的静态站点目录：DSH Theme Engine 与 liquid-glass-js。" />
+    <style>
+      :root { color-scheme: light dark; --bg:#f7f8fa; --fg:#0b0d10; --muted:#5b6472; --line:#e5e7eb; --card:#ffffff; --accent:#0e7490; }
+      @media (prefers-color-scheme: dark) { :root { --bg:#090b0e; --fg:#e8eaed; --muted:#9ca6b2; --line:#1c222a; --card:#0e1116; --accent:#22d3ee; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; display: flex; flex-direction: column; justify-content: center; }
+      main { width: 100%; max-width: 1020px; margin: 0 auto; padding: 56px 24px; }
+      .mono { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+      h1 { margin: 12px 0 8px; font-size: clamp(28px, 4vw, 42px); letter-spacing: -0.03em; }
+      .lead { margin: 0 0 36px; color: var(--muted); font-size: 15px; }
+      .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+      .card { display: flex; flex-direction: column; gap: 10px; padding: 26px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: inherit; text-decoration: none; transition: border-color .15s ease, transform .15s ease; }
+      .card:hover, .card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
+      .tag { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-size: 10px; letter-spacing: .14em; color: var(--muted); }
+      .card h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+      .tagline { margin: 0; font-weight: 500; }
+      .desc { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.7; flex: 1; }
+      .go { margin-top: 8px; color: var(--accent); font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-size: 12px; }
+      footer { margin-top: 34px; color: var(--muted); font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; }
+    </style>
   </head>
   <body>
-    <p><a href="./dsh-theme-engine/">进入 DSH Theme Engine 官网 →</a></p>
+    <main>
+      <span class="mono">SITES / TWO ISOLATED BUILDS</span>
+      <h1>两个站点，各自独立</h1>
+      <p class="lead">每个站点都部署在自己的子路径下，拥有独立的资源、路由与本地存储键，互不影响。</p>
+      <div class="grid">
+${cards}
+      </div>
+      <footer>© ShuoweiFu · GitHub Pages · static builds · relative base</footer>
+    </main>
   </body>
 </html>
 `;
 
-writeFileSync(join(dist, "index.html"), redirect, "utf8");
+writeFileSync(join(dist, "index.html"), landing, "utf8");
 writeFileSync(join(dist, ".nojekyll"), "", "utf8");
-console.log("[postbuild] dist/index.html → ./dsh-theme-engine/ · .nojekyll ready");
+console.log("[postbuild] dist/index.html → landing (dsh-theme-engine + liquid-glass-js) · .nojekyll ready");
