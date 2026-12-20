@@ -332,3 +332,11 @@ html[data-we-wallpaper="on"] [class*="bg-card"] {
 html[data-we-wallpaper="on"] [class*="bg-secondary"] {
   backdrop-filter: blur(14px) saturate(1.15);
 }
+
+/* ───────── Hide UI (clean wallpaper / glass view) ───────── */
+html[data-ui-hidden="on"] #root {
+  display: none !important;
+}
+html[data-ui-hidden="on"] .we-page-wallpaper {
+  z-index: 0;
+}

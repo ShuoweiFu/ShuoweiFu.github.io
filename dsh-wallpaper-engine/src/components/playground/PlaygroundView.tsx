@@ -5,6 +5,8 @@ import {
   Box,
   Check,
   Download,
+  Eye,
+  EyeOff,
   FileUp,
   Film,
   FolderUp,
@@ -315,6 +317,7 @@ export function PlaygroundView() {
   const [inkSample, setInkSample] = useState<PageInkSample | null>(null)
   const [inkLock, setInkLock] = useState<"auto" | "dark" | "light">("auto")
   const [glassLock, setGlassLock] = useState<"auto" | "dark" | "light">("auto")
+  const [uiHidden, setUiHidden] = useState(false)
   const [glassTint, setGlassTint] = useState(0.55)
   const [glassVeil, setGlassVeil] = useState(0.34)
   const [liquidState, setLiquidState] = useState<"loading" | "on" | "fallback">("loading")
@@ -337,6 +340,22 @@ export function PlaygroundView() {
   const webDirInputRef = useRef<HTMLInputElement | null>(null)
   const scenePkgInputRef = useRef<HTMLInputElement | null>(null)
   const sceneDirInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Hide-UI mode: #root is hidden via CSS so only the full-page wallpaper stays.
+  useEffect(() => {
+    const root = document.documentElement
+    if (uiHidden) root.setAttribute("data-ui-hidden", "on")
+    else root.removeAttribute("data-ui-hidden")
+    return () => root.removeAttribute("data-ui-hidden")
+  }, [uiHidden])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setUiHidden(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   const wpRef = useRef(wp)
   wpRef.current = wp
@@ -2353,6 +2372,21 @@ npm run host`}
         </div>,
         document.body,
       )}
+      {uiHidden
+        ? createPortal(
+            <button
+              type="button"
+              data-testid="pg-show-ui"
+              onClick={() => setUiHidden(false)}
+              className="fixed top-4 right-4 z-[99999] inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 py-1.5 font-mono text-[11px] text-white/90 shadow-lg backdrop-blur-md transition hover:bg-black/80"
+              title="显示界面（Esc）"
+            >
+              <Eye className="size-3.5" aria-hidden="true" /> 显示 UI
+              <kbd className="ml-0.5 rounded border border-white/20 px-1 text-[9.5px] opacity-75">Esc</kbd>
+            </button>,
+            document.body,
+          )
+        : null}
 
       {renderMode === "web" && !webSrc ? (
         <div className="rounded-xl border border-dashed border-border bg-card/80 px-4 py-3 text-xs text-muted-foreground">
@@ -2390,17 +2424,29 @@ npm run host`}
             <h2 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{selected?.title}</h2>
             <span className="truncate font-mono text-[10.5px] text-muted-foreground">{modeLabel}</span>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            data-testid="pg-pause"
-            aria-pressed={!playing}
-            onClick={() => setPlaying((v) => !v)}
-          >
-            {playing ? <Pause /> : <Play />}
-            {playing ? "暂停预览" : "恢复预览"}
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="pg-pause"
+              aria-pressed={!playing}
+              onClick={() => setPlaying((v) => !v)}
+            >
+              {playing ? <Pause /> : <Play />}
+              {playing ? "暂停预览" : "恢复预览"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="pg-hide-ui"
+              onClick={() => setUiHidden(true)}
+              title="隐藏所有界面，只保留整页壁纸（Esc 恢复）"
+            >
+              <EyeOff /> 隐藏 UI
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground">
           <span data-testid="pg-props-summary">
@@ -2413,7 +2459,7 @@ npm run host`}
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         {/* ───────── library ───────── */}
         <section className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-4" aria-labelledby="library-title">
           <header className="flex items-center justify-between gap-2">
@@ -2467,7 +2513,10 @@ npm run host`}
             testId="pg-filter"
             size="sm"
           />
-          <div className="scrollbar-thin grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3" data-testid="pg-library">
+          <div
+            className="scrollbar-thin grid max-h-[min(72vh,760px)] grid-cols-1 gap-3 overflow-y-auto pr-1.5 sm:grid-cols-2"
+            data-testid="pg-library"
+          >
             {visibleEntries.map((entry) => {
               const itemMeta = TYPE_META[entry.type]
               const active = entry.key === selected?.key
@@ -2489,7 +2538,7 @@ npm run host`}
                     active ? "border-accent ring-1 ring-accent/40" : "border-border hover:border-accent/40",
                   )}
                 >
-                  <span className="relative block aspect-[16/10] w-full shrink-0 overflow-hidden bg-secondary">
+                  <span className="relative block aspect-video w-full shrink-0 overflow-hidden bg-secondary">
                     <span className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-secondary via-muted to-secondary text-muted-foreground">
                       <ItemIcon className="size-6 opacity-60" aria-hidden="true" />
                     </span>
@@ -2499,7 +2548,7 @@ npm run host`}
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        className="relative z-[1] block h-full w-full object-cover"
+                        className="relative z-[1] block h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.035]"
                         onError={(event) => {
                           event.currentTarget.style.display = "none"
                         }}
@@ -2519,9 +2568,9 @@ npm run host`}
                       </span>
                     ) : null}
                   </span>
-                  <span className="flex flex-col gap-0.5 px-2 py-1.5">
-                    <span className="truncate text-[12px] font-medium">{entry.title}</span>
-                    <span className="truncate font-mono text-[9.5px] text-muted-foreground">
+                  <span className="flex flex-col gap-1 px-3 py-2.5">
+                    <span className="truncate text-[13.5px] font-medium">{entry.title}</span>
+                    <span className="truncate font-mono text-[10.5px] text-muted-foreground">
                       {entry.id} · {entry.file}
                     </span>
                   </span>

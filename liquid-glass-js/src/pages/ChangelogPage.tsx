@@ -28,6 +28,7 @@ const RELEASES: ReleaseEntry[] = [
       "WebGPU（WGSL）实验后端保留；初始化失败自动回落 WebGL2",
       "probeHardware() 的上下文探测改为 WebGL2；文档、演示页与单元测试同步更新",
       "演示页背景默认改为本机桌面 WGC 实时捕获：经 DSH-Wallpaper-Engine 宿主的 /capture/state 与 /capture/frame.jpg 逐帧透出窗口下层内容（和 DSH 插件同一套 lg-capture.exe），首次连接允许本地网络即可；宿主未启动或失败时自动回退到自绘壁纸 / 上传图片",
+      "演示页新增「隐藏 UI」：一键隐藏全站界面只保留整页液态玻璃画布，右上角「显示 UI」或 Esc 恢复",
     ],
     devItems: [
       "src/shaders.js：VERTEX_SHADER / FRAGMENT_SHADER / BLUR_FRAGMENT_SHADER 全部为 #version 300 es，fragColor 输出",

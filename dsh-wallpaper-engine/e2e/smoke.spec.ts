@@ -601,9 +601,35 @@ test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/g
   expect(liquidBox.width).toBeGreaterThan(1000)
   expect(liquidBox.height).toBeGreaterThan(700)
 
-  // demo thumbnails are present and have real height (flex item must not collapse)
+  // demo thumbnails are large (2-column scrollable library, 16:9 cards)
   const demoImg = page.getByTestId("pg-item-2481001").locator("img")
   await expect(demoImg).toHaveAttribute("src", /^data:image/)
   const thumbBox = (await demoImg.boundingBox())!
-  expect(thumbBox.height).toBeGreaterThan(60)
+  expect(thumbBox.height).toBeGreaterThan(140)
+  const library = await page.getByTestId("pg-library").evaluate((el) => {
+    const style = getComputedStyle(el)
+    return {
+      columns: style.gridTemplateColumns.split(" ").filter(Boolean).length,
+      overflowY: style.overflowY,
+      maxHeight: parseFloat(style.maxHeight),
+    }
+  })
+  expect(library.columns).toBe(2)
+  expect(library.overflowY).toBe("auto")
+  expect(library.maxHeight).toBeGreaterThan(300)
+
+  // hide UI: only the full-page wallpaper remains, restore via button or Esc
+  await page.getByTestId("pg-hide-ui").click()
+  await expect(page.locator("html")).toHaveAttribute("data-ui-hidden", "on")
+  await expect(page.locator("#root")).toBeHidden()
+  await expect(page.getByTestId("pg-show-ui")).toBeVisible()
+  await expect(page.getByTestId("pg-page-wallpaper")).toBeVisible()
+  const hiddenZ = await page.getByTestId("pg-page-wallpaper").evaluate((el) => getComputedStyle(el).zIndex)
+  expect(hiddenZ).toBe("0")
+  await page.getByTestId("pg-show-ui").click()
+  await expect(page.locator("html")).not.toHaveAttribute("data-ui-hidden", "on")
+  await expect(page.locator("#root")).toBeVisible()
+  await page.getByTestId("pg-hide-ui").click()
+  await page.keyboard.press("Escape")
+  await expect(page.locator("html")).not.toHaveAttribute("data-ui-hidden", "on")
 })

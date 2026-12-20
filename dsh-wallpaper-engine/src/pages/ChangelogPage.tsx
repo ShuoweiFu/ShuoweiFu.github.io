@@ -36,6 +36,7 @@ const RELEASES: ReleaseEntry[] = [
       "整页壁纸改由 vendored liquid-glass-js WebGL2 着色器渲染（流动、色散、指针涟漪），去掉整页 CSS 高斯模糊与霜面遮罩；属性面板新增玻璃深浅（自动 / 深色玻璃 / 浅色玻璃）、玻璃着色与霜面浓度滑条",
       "修复本机 / 上传壁纸缩略图不显示：卡片在 flex 列布局中 aspect-ratio 容器高度塌陷为 0，补 w-full shrink-0 后预览图正常铺满",
       "宿主新增 WGC 捕获路由 /capture/state、/capture/frame.jpg、/capture/stop（复制 DSH 插件的 lg-capture.exe 与 streaming helper），与 DSH 插件一样透出窗口下层内容，供 liquid-glass-js 站点作实时玻璃背景",
+      "演示页新增「隐藏 UI」：一键隐藏页头、面板与页脚，只保留整页壁纸，右上角「显示 UI」或 Esc 恢复；壁纸库改为 2 列大号 16:9 卡片滚动区（桌面约 294×165，最大高度 min(72vh,760px)）",
     ],
     devItems: [
       "仓库新增 src/client/we-audio.js（createWebWallpaperBridge / detectYuyuScheme / resolveWallpaperScheme / paneModeForScheme / inkForScheme，YUYU_WALLPAPER_ID = 3747222633）与 4 项测试；仓库版本升至 1.1.0",

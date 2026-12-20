@@ -7,7 +7,7 @@ import {
   type ChangeEvent,
 } from "react"
 import { createPortal } from "react-dom"
-import { ImageUp, Pause, Play, RotateCcw } from "lucide-react"
+import { Eye, EyeOff, ImageUp, Pause, Play, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -187,6 +187,7 @@ export function PlaygroundView() {
   const [backend, setBackend] = useState<Backend>("webgl")
   const [inkLock, setInkLock] = useState<InkLock>("auto")
   const [paused, setPaused] = useState(false)
+  const [uiHidden, setUiHidden] = useState(false)
 
   const [ink, setInk] = useState<InkSample | null>(null)
   const [stats, setStats] = useState<RendererStats | null>(null)
@@ -207,6 +208,22 @@ export function PlaygroundView() {
   const logId = useRef(0)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+
+  // Hide-UI mode: #root is hidden via CSS so only the full-page liquid glass canvas stays.
+  useEffect(() => {
+    const root = document.documentElement
+    if (uiHidden) root.setAttribute("data-ui-hidden", "on")
+    else root.removeAttribute("data-ui-hidden")
+    return () => root.removeAttribute("data-ui-hidden")
+  }, [uiHidden])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setUiHidden(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   const pushLog = useCallback((tone: LogLine["tone"], text: string) => {
     logId.current += 1
@@ -679,6 +696,21 @@ export function PlaygroundView() {
         </div>,
         document.body,
       )}
+      {uiHidden
+        ? createPortal(
+            <button
+              type="button"
+              data-testid="pg-show-ui"
+              onClick={() => setUiHidden(false)}
+              className="fixed top-4 right-4 z-[99999] inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 py-1.5 font-mono text-[11px] text-white/90 shadow-lg backdrop-blur-md transition hover:bg-black/80"
+              title="显示界面（Esc）"
+            >
+              <Eye className="size-3.5" aria-hidden="true" /> 显示 UI
+              <kbd className="ml-0.5 rounded border border-white/20 px-1 text-[9.5px] opacity-75">Esc</kbd>
+            </button>,
+            document.body,
+          )
+        : null}
 
       <section
         className="rounded-2xl border p-4 shadow-lg transition-colors duration-300 sm:p-5"
@@ -722,6 +754,16 @@ export function PlaygroundView() {
             >
               {paused ? <Play /> : <Pause />}
               {paused ? "恢复" : "暂停"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="pg-hide-ui"
+              onClick={() => setUiHidden(true)}
+              title="隐藏所有界面，只保留整页液态玻璃（Esc 恢复）"
+            >
+              <EyeOff /> 隐藏 UI
             </Button>
             <Button type="button" size="sm" variant="ghost" data-testid="pg-reset" onClick={resetDefaults}>
               <RotateCcw /> 恢复默认

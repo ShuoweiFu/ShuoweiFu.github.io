@@ -150,6 +150,20 @@ test("交互演示：真实渲染器 canvas 出现，壁纸/滑条/超分与 SSA
   await pause.click()
   await expect(pause).toContainText("暂停")
 
+  // hide UI: only the full-page glass canvas remains, restore via button or Esc
+  await page.getByTestId("pg-hide-ui").click()
+  await expect(page.locator("html")).toHaveAttribute("data-ui-hidden", "on")
+  await expect(page.locator("#root")).toBeHidden()
+  await expect(page.getByTestId("pg-show-ui")).toBeVisible()
+  await expect(page.getByTestId("playground-stage")).toBeVisible()
+  expect(await page.getByTestId("playground-stage").evaluate((el) => getComputedStyle(el).zIndex)).toBe("0")
+  await page.getByTestId("pg-show-ui").click()
+  await expect(page.locator("html")).not.toHaveAttribute("data-ui-hidden", "on")
+  await expect(page.locator("#root")).toBeVisible()
+  await page.getByTestId("pg-hide-ui").click()
+  await page.keyboard.press("Escape")
+  await expect(page.locator("html")).not.toHaveAttribute("data-ui-hidden", "on")
+
   await page.waitForTimeout(500)
   expect(errors).toEqual([])
 })
