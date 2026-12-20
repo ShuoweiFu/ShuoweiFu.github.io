@@ -543,6 +543,7 @@ test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/g
       bodyBg: getComputedStyle(document.body).backgroundColor,
       pos: getComputedStyle(document.querySelector('[data-testid="pg-page-wallpaper"]')!).position,
       mainBg: getComputedStyle(main).backgroundColor,
+      mainBlur: getComputedStyle(main).backdropFilter,
       fg: getComputedStyle(root).getPropertyValue("--foreground").trim(),
       frost: getComputedStyle(root).getPropertyValue("--we-page-frost").trim(),
     }
@@ -551,7 +552,8 @@ test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/g
   expect(layout.layer[0]).toBe(layout.vw)
   expect(layout.layer[1]).toBe(layout.vh)
   expect(layout.bodyBg).toBe("rgba(0, 0, 0, 0)")
-  expect(layout.mainBg).not.toBe("rgba(0, 0, 0, 0)")
+  expect(layout.mainBg).toBe("rgba(0, 0, 0, 0)")
+  expect(layout.mainBlur).toBe("none")
   expect(layout.fg.length).toBeGreaterThan(0)
   expect(layout.frost).toMatch(/^rgba?\(/)
 
@@ -579,6 +581,29 @@ test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/g
   await page.getByRole("option", { name: "自动检测" }).click()
   await expect(page.getByTestId("pg-ink-decision")).toHaveText("深色墨")
 
-  // demo thumbnails are present
-  await expect(page.getByTestId("pg-item-2481001").locator("img")).toHaveAttribute("src", /^data:image/)
+  // customizable dark/light glass overrides the pane polarity
+  await page.getByTestId("pg-glass-lock").click()
+  await page.getByRole("option", { name: "深色玻璃" }).click()
+  await expect(page.getByTestId("pg-ink-mode")).toHaveText("深色玻璃")
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("浅色墨")
+  await page.getByTestId("pg-glass-lock").click()
+  await page.getByRole("option", { name: "浅色玻璃" }).click()
+  await expect(page.getByTestId("pg-ink-mode")).toHaveText("浅色玻璃")
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("深色墨")
+  await page.getByTestId("pg-glass-lock").click()
+  await page.getByRole("option", { name: "自动" }).click()
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("深色墨")
+
+  // liquid-glass-js WebGL2 layer is mounted inside the full-page wallpaper host
+  const liquid = page.getByTestId("pg-liquid-glass").locator("canvas")
+  await expect(liquid).toHaveCount(1)
+  const liquidBox = (await liquid.boundingBox())!
+  expect(liquidBox.width).toBeGreaterThan(1000)
+  expect(liquidBox.height).toBeGreaterThan(700)
+
+  // demo thumbnails are present and have real height (flex item must not collapse)
+  const demoImg = page.getByTestId("pg-item-2481001").locator("img")
+  await expect(demoImg).toHaveAttribute("src", /^data:image/)
+  const thumbBox = (await demoImg.boundingBox())!
+  expect(thumbBox.height).toBeGreaterThan(60)
 })

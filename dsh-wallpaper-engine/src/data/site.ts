@@ -284,6 +284,9 @@ export const ROUTES: RouteRow[] = [
   { method: "GET", path: "/audio/spectrum", desc: "启动 128-bin 频谱助手并返回状态" },
   { method: "GET", path: "/audio/stream", desc: "SSE 推送 128 段频谱；静默时 400 ms 检查并发送 event: idle" },
   { method: "GET", path: "/audio/stop", desc: "停止频谱助手" },
+  { method: "GET", path: "/capture/state", desc: "启动 / 查询 WGC 实时桌面捕获流（lg-capture.exe --serve，8 fps）" },
+  { method: "GET", path: "/capture/frame.jpg", desc: "最新 WGC 合成 JPEG（桌面 + 位于窗口下层的其他窗口）" },
+  { method: "GET", path: "/capture/stop", desc: "停止 WGC 捕获流" },
 ]
 
 export const WEBWALLGL_SUPPORT = [

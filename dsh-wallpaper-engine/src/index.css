@@ -316,19 +316,21 @@ html[data-we-wallpaper="on"],
 html[data-we-wallpaper="on"] body {
   background: transparent !important;
 }
+/* The wallpaper is already rendered through the liquid-glass-js WebGL shader;
+   keep the page itself clear (no full-page blur/frost wash). Only chrome and
+   cards get a light frosted finish so the wallpaper stays readable. */
 html[data-we-wallpaper="on"] main {
-  background: color-mix(in srgb, var(--we-page-frost, var(--background)) 52%, transparent);
-  backdrop-filter: blur(16px) saturate(1.2);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  background: transparent;
+  text-shadow: none;
 }
 html[data-we-wallpaper="on"] header,
 html[data-we-wallpaper="on"] footer {
-  background: var(--we-page-frost, color-mix(in srgb, var(--background) 82%, transparent)) !important;
-  backdrop-filter: blur(20px) saturate(1.3);
+  background: color-mix(in srgb, var(--we-page-frost, var(--background)) 74%, transparent) !important;
+  backdrop-filter: blur(8px) saturate(1.2);
 }
 html[data-we-wallpaper="on"] [class*="bg-card"] {
-  backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(6px) saturate(1.15);
 }
 html[data-we-wallpaper="on"] [class*="bg-secondary"] {
-  backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: none;
 }

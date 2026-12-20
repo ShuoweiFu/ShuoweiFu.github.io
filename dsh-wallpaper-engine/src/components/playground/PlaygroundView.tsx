@@ -54,6 +54,7 @@ import {
   type WebProp,
 } from "@/lib/local-media"
 import { choosePageTheme, usePageGlassTheme } from "@/lib/page-glass"
+import { FIT_IDS as LIQUID_FIT_IDS, createLiquidCanvas, type LiquidRenderer } from "@/vendor/liquid-glass/index.js"
 import { sampleInkFromCssColor, sampleInkFromSource, sampleInkFromUrl, type PageInkSample } from "@/lib/page-ink"
 import { useMode } from "@/lib/mode"
 import { cn } from "@/lib/utils"
@@ -313,10 +314,16 @@ export function PlaygroundView() {
   const [audioDetail, setAudioDetail] = useState("")
   const [inkSample, setInkSample] = useState<PageInkSample | null>(null)
   const [inkLock, setInkLock] = useState<"auto" | "dark" | "light">("auto")
+  const [glassLock, setGlassLock] = useState<"auto" | "dark" | "light">("auto")
+  const [glassTint, setGlassTint] = useState(0.55)
+  const [glassVeil, setGlassVeil] = useState(0.34)
+  const [liquidState, setLiquidState] = useState<"loading" | "on" | "fallback">("loading")
   const [bridgeThumbs, setBridgeThumbs] = useState<Record<string, string>>({})
   const [localThumbs, setLocalThumbs] = useState<Record<string, string>>({})
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const liquidHostRef = useRef<HTMLDivElement | null>(null)
+  const liquidRef = useRef<LiquidRenderer | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const audioPumpRef = useRef<{ stop: () => void } | null>(null)
   const bridgeThumbMapRef = useRef<Record<string, string>>({})
@@ -636,8 +643,15 @@ export function PlaygroundView() {
 
   const activeSample = useMemo<PageInkSample>(() => inkSample ?? { lum: 0.3, content: 0.3, busy: 0.05 }, [inkSample])
   const pageTheme = useMemo(
-    () => choosePageTheme(activeSample, { tint: 0.55, veil: 0.34, inkLock, target: 7 }),
-    [activeSample, inkLock],
+    () =>
+      choosePageTheme(activeSample, {
+        tint: glassTint,
+        veil: glassVeil,
+        inkLock,
+        glassLock,
+        target: 7,
+      }),
+    [activeSample, inkLock, glassLock, glassTint, glassVeil],
   )
   const inkPolarity: "dark" | "light" = pageTheme.ink
   const glassMode: "light" | "dark" = pageTheme.mode
@@ -646,6 +660,69 @@ export function PlaygroundView() {
   usePageGlassTheme(true, pageTokens, glassMode, inkPolarity)
 
   const selectedThumb = thumbFor(selected)
+
+  /* ───────── liquid-glass-js full-page glass layer ───────── */
+  // The wallpaper itself is rendered through the vendored liquid-glass-js
+  // WebGL2 shader (same code as the DSH plugin), so the background is a real
+  // liquid-glass surface rather than a CSS blur/frost imitation.
+  useEffect(() => {
+    const host = liquidHostRef.current
+    if (!host) return
+    let renderer: LiquidRenderer | null = null
+    try {
+      renderer = createLiquidCanvas({
+        container: host,
+        onFault: (kind) => {
+          if (kind === "lost") setLiquidState("fallback")
+        },
+        onLog: (message) => {
+          if (message) pushLog("warn", `liquid-glass-js: ${message}`)
+        },
+      })
+    } catch {
+      renderer = null
+    }
+    if (!renderer) {
+      setLiquidState("fallback")
+      return
+    }
+    renderer.setParams({ blur: 4, flow: 0.55, sat: 1.3, dim: 0.03 })
+    renderer.start()
+    liquidRef.current = renderer
+    setLiquidState("on")
+    const onMove = (event: PointerEvent) => {
+      renderer?.setMouse?.(event.clientX, event.clientY)
+      renderer?.wake?.()
+    }
+    window.addEventListener("pointermove", onMove, { passive: true })
+    window.addEventListener("pointerdown", onMove, { passive: true })
+    return () => {
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerdown", onMove)
+      liquidRef.current = null
+      renderer?.dispose()
+    }
+  }, [pushLog])
+
+  // Keep the liquid glass uniforms aligned with the property panel.
+  useEffect(() => {
+    const renderer = liquidRef.current
+    if (!renderer) return
+    const baked = renderMode === "sim"
+    renderer.setParams({
+      blur: 4,
+      flow: 0.55,
+      sat: 1.3,
+      dim: 0.03,
+      fit: baked ? 0 : Math.max(0, LIQUID_FIT_IDS.indexOf(wp.fit)),
+      pan: baked ? [0.5, 0.5] : [wp.panX / 100, wp.panY / 100],
+      flip: baked ? [0, 0] : [wp.flipX ? 1 : 0, wp.flipY ? 1 : 0],
+    })
+  }, [renderMode, wp.fit, wp.panX, wp.panY, wp.flipX, wp.flipY, liquidState])
+
+  useEffect(() => {
+    liquidRef.current?.setPaused?.("manual", !playing)
+  }, [playing, liquidState])
 
   /* ───────── simulated preview canvas: UV mapping follows uFit / uPan / uFlip ───────── */
   useEffect(() => {
@@ -780,6 +857,68 @@ export function PlaygroundView() {
           ? `${bridge.baseUrl}/media?path=${encodeURIComponent(selected.filePath)}`
           : ""
       : ""
+
+  // Feed the selected wallpaper into the liquid glass renderer.
+  useEffect(() => {
+    const renderer = liquidRef.current
+    const host = liquidHostRef.current
+    if (!renderer || !host) return
+    const useGlass = renderMode === "sim" || renderMode === "video" || renderMode === "image"
+    host.style.display = useGlass ? "block" : "none"
+    if (!useGlass) return
+    let cancelled = false
+    let retry = 0
+    let relayRaf = 0
+    const feed = async (): Promise<void> => {
+      if (cancelled) return
+      try {
+        if (renderMode === "sim") {
+          const source = canvasRef.current
+          if (!source || source.width <= 1 || source.height <= 1) {
+            retry = window.setTimeout(() => void feed(), 100)
+            return
+          }
+          await renderer.setWallpaperCanvas?.(source)
+        } else if (renderMode === "image") {
+          if (!selectedThumb) return
+          await renderer.setWallpaper(selectedThumb, "image")
+        } else if (renderMode === "video") {
+          const video = videoRef.current
+          if (!video || video.readyState < 2) {
+            retry = window.setTimeout(() => void feed(), 150)
+            return
+          }
+          const relay = document.createElement("canvas")
+          const paint = () => {
+            if (cancelled) return
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+              const w = Math.max(2, Math.round(video.videoWidth * scale))
+              const h = Math.max(2, Math.round(video.videoHeight * scale))
+              if (relay.width !== w) relay.width = w
+              if (relay.height !== h) relay.height = h
+              try {
+                relay.getContext("2d")?.drawImage(video, 0, 0, w, h)
+              } catch {
+                /* cross-origin video may be unreadable; raw video stays visible */
+              }
+            }
+            relayRaf = requestAnimationFrame(paint)
+          }
+          paint()
+          await renderer.setWallpaperCanvas?.(relay)
+        }
+      } catch {
+        /* keep the raw wallpaper visible under the glass layer */
+      }
+    }
+    void feed()
+    return () => {
+      cancelled = true
+      if (retry) window.clearTimeout(retry)
+      if (relayRaf) cancelAnimationFrame(relayRaf)
+    }
+  }, [renderMode, selected?.key, selectedThumb, videoSrc, liquidState])
 
   // Keep the <video> element in sync with the property panel.
   useEffect(() => {
@@ -2200,8 +2339,13 @@ npm run host`}
               style={{ transform: boxTransform, transformOrigin: "center" }}
             />
           ) : null}
+          <div
+            ref={liquidHostRef}
+            data-testid="pg-liquid-glass"
+            className="pointer-events-none absolute inset-0 z-[2]"
+          />
           {renderMode === "scene" && sceneStatus === "error" ? (
-            <div className="absolute inset-x-4 bottom-4 mx-auto max-w-md rounded-xl border border-amber-400/30 bg-black/70 p-4 text-center text-xs text-white/85">
+            <div className="absolute inset-x-4 bottom-4 z-10 mx-auto max-w-md rounded-xl border border-amber-400/30 bg-black/70 p-4 text-center text-xs text-white/85">
               <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-amber-300 uppercase">WEBWALLGL ERROR</div>
               <div className="break-words">{sceneError || "场景加载失败"}</div>
             </div>
@@ -2345,7 +2489,7 @@ npm run host`}
                     active ? "border-accent ring-1 ring-accent/40" : "border-border hover:border-accent/40",
                   )}
                 >
-                  <span className="relative block aspect-[16/10] overflow-hidden bg-secondary">
+                  <span className="relative block aspect-[16/10] w-full shrink-0 overflow-hidden bg-secondary">
                     <span className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-secondary via-muted to-secondary text-muted-foreground">
                       <ItemIcon className="size-6 opacity-60" aria-hidden="true" />
                     </span>
@@ -2475,6 +2619,53 @@ npm run host`}
                     <SelectItem value="light">锁定浅色墨</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/70 pt-2" data-testid="pg-glass-controls">
+                <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                  玻璃深浅
+                  <Select value={glassLock} onValueChange={(value) => setGlassLock(value as "auto" | "dark" | "light")}>
+                    <SelectTrigger data-testid="pg-glass-lock" aria-label="玻璃深浅" className="h-7 w-[112px] text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">自动</SelectItem>
+                      <SelectItem value="dark">深色玻璃</SelectItem>
+                      <SelectItem value="light">浅色玻璃</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </span>
+                <label className="flex min-w-[120px] flex-1 items-center gap-2 text-[10.5px] text-muted-foreground">
+                  着色 {glassTint.toFixed(2)}
+                  <Slider
+                    aria-label="玻璃着色"
+                    data-testid="pg-glass-tint"
+                    className="flex-1"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={[glassTint]}
+                    onValueChange={(next) => setGlassTint(next[0] ?? glassTint)}
+                  />
+                </label>
+                <label className="flex min-w-[120px] flex-1 items-center gap-2 text-[10.5px] text-muted-foreground">
+                  霜面 {glassVeil.toFixed(2)}
+                  <Slider
+                    aria-label="玻璃霜面浓度"
+                    data-testid="pg-glass-veil"
+                    className="flex-1"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={[glassVeil]}
+                    onValueChange={(next) => setGlassVeil(next[0] ?? glassVeil)}
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] text-muted-foreground">
+                <span>
+                  玻璃渲染：liquid-glass-js WebGL2 · {liquidState === "on" ? "运行中" : liquidState === "loading" ? "初始化…" : "回退静态"}
+                </span>
+                <span>色散/流动 0.55 · 模糊 4px</span>
               </div>
             </div>
             {renderMode === "web" ? (

@@ -17,7 +17,7 @@ export default function PlaygroundPage() {
             域扭曲、指针涟漪、色散、焦散、扫光、13-tap 模糊预通道、8 种超分模式、2×2 / 4×4 SSAA 与自适应墨色全部真实执行。
             液态玻璃画布现在固定铺满整个网页背景，移动指针可在整页上看到涟漪；decideInk() + glassTokens() 按壁纸自动切换全站墨色与玻璃面板；调滑条与超分 / SSAA 选项，看到的就是这个库渲染出来的玻璃。
             <span className="mt-2 block font-mono text-[11px] tracking-[0.06em] text-accent-text">
-              REAL RENDERER · 壁纸为本站自绘或本地上传 · 不连接任何后端
+              REAL RENDERER · 背景默认由本机 WGC 实时捕获（经 DSH-Wallpaper-Engine 宿主透出窗口下层内容，与 DSH 插件同一套 lg-capture.exe）· 未启动宿主时自动回退到自绘壁纸 / 上传图片
             </span>
           </>
         }

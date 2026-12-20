@@ -27,6 +27,7 @@ const RELEASES: ReleaseEntry[] = [
       "超分后处理（bilinear / bicubic / Lanczos-2 / FSR1 / TAAU / checker / neural）与 2×2 / 4×4 SSAA 行为保持不变",
       "WebGPU（WGSL）实验后端保留；初始化失败自动回落 WebGL2",
       "probeHardware() 的上下文探测改为 WebGL2；文档、演示页与单元测试同步更新",
+      "演示页背景默认改为本机桌面 WGC 实时捕获：经 DSH-Wallpaper-Engine 宿主的 /capture/state 与 /capture/frame.jpg 逐帧透出窗口下层内容（和 DSH 插件同一套 lg-capture.exe），首次连接允许本地网络即可；宿主未启动或失败时自动回退到自绘壁纸 / 上传图片",
     ],
     devItems: [
       "src/shaders.js：VERTEX_SHADER / FRAGMENT_SHADER / BLUR_FRAGMENT_SHADER 全部为 #version 300 es，fragColor 输出",
@@ -34,6 +35,7 @@ const RELEASES: ReleaseEntry[] = [
       "src/webgl.js：getContext(\"webgl2\")、createVertexArray()/bindVertexArray()、deleteVertexArray()，6 处 texImage2D 内部格式改为 gl.RGBA8",
       "与 DSH-Theme-Engine client/src/08-shaders.js、10a-upscale.js、10-webgl.js 保持同一套 WebGL2 改动",
       "tests/glass.test.mjs 新增「WebGL2 pipeline」测试：着色器版本、VAO、webgl2 上下文与 RGBA8 目标",
+      "WGC 捕获器 lg-capture.exe（tools/capture/lg-capture.cpp）与 /capture 路由从 DSH 插件复制到独立的 DSH-Wallpaper-Engine 宿主，供 liquid-glass-js 演示页远程取帧；页面仅保存宿主地址到 localStorage",
     ],
   },
   {

@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { CodeBlock } from "@/components/common/CodeBlock"
+import { CopyButton } from "@/components/common/CopyButton"
 import { FpsSparkline } from "./FpsSparkline"
 import { paintWallpaper, prepareUploadedImage, type WallpaperId } from "./wallpapers"
 import {
@@ -40,6 +41,11 @@ type Backend = "webgl" | "webgpu"
 type PresetId = "igpu" | "balanced" | "beast"
 type InkLock = "auto" | "dark" | "light"
 type FitId = "cover" | "contain" | "stretch" | "pixel"
+type WallpaperChoice = WallpaperId | "desktop"
+type DesktopStatus = "idle" | "connecting" | "live" | "error"
+
+const DEFAULT_HOST_URL = "http://127.0.0.1:8787/wallpaper-engine"
+const HOST_URL_KEY = "lgjs-host-url"
 
 interface SimParams {
   blur: number
@@ -154,7 +160,22 @@ export function PlaygroundView() {
   const [hw] = useState(() => probeHardware())
 
   const [params, setParams] = useState<SimParams>(DEFAULTS)
-  const [wallpaper, setWallpaper] = useState<WallpaperId>("aurora")
+  // Default to the real desktop captured with WGC (same engine as the DSH
+  // plugin); self-drawn wallpapers stay as the offline fallback.
+  const [wallpaper, setWallpaper] = useState<WallpaperChoice>("desktop")
+  const [hostUrl, setHostUrl] = useState(() => {
+    try {
+      return window.localStorage.getItem(HOST_URL_KEY) || DEFAULT_HOST_URL
+    } catch {
+      return DEFAULT_HOST_URL
+    }
+  })
+  const [desktopRetryTick, setDesktopRetryTick] = useState(0)
+  const [desktop, setDesktop] = useState<{ status: DesktopStatus; detail: string; size: string }>({
+    status: "idle",
+    detail: "等待连接本机 WGC 宿主…",
+    size: "",
+  })
   const [uploadName, setUploadName] = useState("")
   const [uploadTick, setUploadTick] = useState(0)
   const [upscale, setUpscale] = useState("off")
@@ -180,6 +201,7 @@ export function PlaygroundView() {
   const rendererRef = useRef<LiquidRenderer | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const uploadCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const desktopAbortRef = useRef<AbortController | null>(null)
   const blobUrlRef = useRef("")
   const wallpaperSeq = useRef(0)
   const logId = useRef(0)
@@ -302,9 +324,114 @@ export function PlaygroundView() {
   )
 
   useEffect(() => {
-    if (readyTick === 0) return
+    if (readyTick === 0 || wallpaper === "desktop") return
     void loadWallpaper(wallpaper)
   }, [readyTick, wallpaper, uploadTick, loadWallpaper])
+
+  /* ───────── WGC live desktop background (via local DSH-Wallpaper-Engine host) ───────── */
+  useEffect(() => {
+    if (readyTick === 0 || wallpaper !== "desktop") return
+    const renderer = rendererRef.current
+    if (!renderer) return
+    let cancelled = false
+    const abort = new AbortController()
+    desktopAbortRef.current = abort
+    const base = (hostUrl.trim() || DEFAULT_HOST_URL).replace(/\/+$/, "")
+    const relay = document.createElement("canvas")
+    setDesktop({ status: "connecting", detail: "正在连接本机宿主并启动 WGC 捕获…", size: "" })
+    pushLog("info", `WGC: 请求 ${base}/capture/state`)
+    let attached = false
+    let failures = 0
+    const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
+    const fallbackToAurora = (detail: string, logText: string) => {
+      setDesktop({ status: "error", detail, size: "" })
+      pushLog("warn", logText)
+      setWallpaper((current) => (current === "desktop" ? "aurora" : current))
+    }
+    const run = async () => {
+      let state: { streamOk?: boolean; streamError?: string; platform?: string; error?: string } | null = null
+      let lastError = ""
+      for (let attempt = 0; attempt < 2 && !cancelled; attempt += 1) {
+        try {
+          const response = await fetch(`${base}/capture/state?behind=1`, {
+            cache: "no-store",
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]),
+          })
+          if (!response.ok) throw new Error(`/capture/state HTTP ${response.status}`)
+          state = await response.json()
+          if (state?.streamOk === false) throw new Error(state.streamError || state.error || "WGC stream failed")
+          if (state?.platform && state.platform !== "win32") throw new Error("WGC 仅支持 Windows")
+          lastError = ""
+          break
+        } catch (error) {
+          if (cancelled) return
+          lastError = String((error as Error)?.message ?? error)
+          if (attempt === 0) await sleep(500)
+        }
+      }
+      if (cancelled) return
+      if (!state || lastError) {
+        fallbackToAurora(
+          `未连上 WGC 宿主（${lastError.slice(0, 100)}）；已回退自绘壁纸。请先运行新版宿主 npm run host。`,
+          `WGC 桌面背景不可用：${lastError}；回退到自绘壁纸`,
+        )
+        return
+      }
+      while (!cancelled) {
+        const started = performance.now()
+        try {
+          const response = await fetch(`${base}/capture/frame.jpg?behind=1&t=${Date.now()}`, {
+            cache: "no-store",
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]),
+          })
+          if (!response.ok) throw new Error(`/capture/frame.jpg HTTP ${response.status}`)
+          const blob = await response.blob()
+          const bitmap = await createImageBitmap(blob)
+          if (cancelled) {
+            bitmap.close?.()
+            return
+          }
+          const widest = Math.max(bitmap.width, bitmap.height)
+          const scale = Math.min(1, 2048 / Math.max(1, widest))
+          const w = Math.max(2, Math.round(bitmap.width * scale))
+          const h = Math.max(2, Math.round(bitmap.height * scale))
+          if (relay.width !== w || relay.height !== h) {
+            relay.width = w
+            relay.height = h
+          }
+          relay.getContext("2d")?.drawImage(bitmap, 0, 0, w, h)
+          const frameSize = `${bitmap.width}×${bitmap.height}`
+          bitmap.close?.()
+          if (!attached) {
+            const ok = await renderer.setWallpaperCanvas?.(relay)
+            if (!ok) throw new Error("liquid-glass 无法接管桌面帧纹理")
+            attached = true
+            setDesktop({ status: "live", detail: "WGC 实时透出窗口下层内容（和 DSH 插件同一套捕获器）", size: frameSize })
+            pushLog("info", `WGC desktop frame ${frameSize} → liquid-glass live texture`)
+          } else if (failures > 0) {
+            setDesktop({ status: "live", detail: "WGC 实时透出窗口下层内容（和 DSH 插件同一套捕获器）", size: frameSize })
+          }
+          failures = 0
+        } catch (error) {
+          if (cancelled) return
+          failures += 1
+          if (failures >= 3) {
+            const detail = String((error as Error)?.message ?? error)
+            fallbackToAurora(`WGC 帧中断（${detail.slice(0, 100)}）；已回退自绘壁纸。`, `WGC 连续取帧失败：${detail}；回退到自绘壁纸`)
+            return
+          }
+        }
+        const wait = Math.max(0, 125 - (performance.now() - started))
+        if (wait > 0) await sleep(wait)
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+      abort.abort()
+      if (desktopAbortRef.current === abort) desktopAbortRef.current = null
+    }
+  }, [readyTick, wallpaper, desktopRetryTick, hostUrl, pushLog])
 
   useEffect(
     () => () => {
@@ -465,7 +592,8 @@ export function PlaygroundView() {
     setAutoScale(true)
     setInkLock("auto")
     setPaused(false)
-    setWallpaper("aurora")
+    setWallpaper("desktop")
+    setDesktopRetryTick((tick) => tick + 1)
     pushLog("info", "恢复默认：blur=10 flow=0.9 sat=1.4 tint=0.55 veil=0.34 upscale=off msaa=1 fps=30")
   }
 
@@ -620,7 +748,14 @@ export function PlaygroundView() {
           <div>
             <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">采样 / 壁纸</div>
             <div className="mt-0.5 truncate font-mono text-xs font-semibold">
-              {ink ? ink.content.toFixed(2) : "—"} · {wallpaper === "upload" ? uploadName || "upload" : wallpaper}
+              {ink ? ink.content.toFixed(2) : "—"} ·{" "}
+              {wallpaper === "upload"
+                ? uploadName || "upload"
+                : wallpaper === "desktop"
+                  ? desktop.status === "live"
+                    ? "desktop · WGC"
+                    : "desktop"
+                  : wallpaper}
             </div>
           </div>
         </div>
@@ -632,16 +767,17 @@ export function PlaygroundView() {
         <ControlGroup title="壁纸与外观" mono="TEXTURE / LOOK">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="pg-wallpaper" className="text-xs text-muted-foreground">
-              壁纸
+              背景来源
             </label>
-            <Select value={wallpaper} onValueChange={(value) => setWallpaper(value as WallpaperId)}>
-              <SelectTrigger id="pg-wallpaper" data-testid="pg-wallpaper" aria-label="壁纸选择">
+            <Select value={wallpaper} onValueChange={(value) => setWallpaper(value as WallpaperChoice)}>
+              <SelectTrigger id="pg-wallpaper" data-testid="pg-wallpaper" aria-label="背景来源选择">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="desktop">本机桌面 · WGC 实时（透出窗口下层内容）</SelectItem>
                 {WALLPAPERS.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
-                    {item.name} · {item.mono}
+                    自绘壁纸 · {item.name} · {item.mono}
                   </SelectItem>
                 ))}
                 <SelectItem value="upload" disabled={!uploadName}>
@@ -650,6 +786,85 @@ export function PlaygroundView() {
               </SelectContent>
             </Select>
           </div>
+          {wallpaper === "desktop" ? (
+            <div
+              data-testid="pg-desktop-panel"
+              className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/25 p-2.5 text-[11px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
+                  WGC · WINDOWS GRAPHICS CAPTURE
+                </span>
+                <Badge
+                  variant={desktop.status === "live" ? "accent" : "outline"}
+                  data-testid="pg-desktop-badge"
+                >
+                  {desktop.status === "live"
+                    ? "实时透出"
+                    : desktop.status === "connecting"
+                      ? "连接中…"
+                      : desktop.status === "error"
+                        ? "已回退"
+                        : "未连接"}
+                </Badge>
+              </div>
+              <p className="leading-relaxed text-muted-foreground" data-testid="pg-desktop-status">
+                {desktop.detail}
+                {desktop.size ? ` · ${desktop.size}` : ""}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="url"
+                  value={hostUrl}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setHostUrl(next)
+                    try {
+                      window.localStorage.setItem(HOST_URL_KEY, next)
+                    } catch {
+                      /* storage may be blocked */
+                    }
+                  }}
+                  aria-label="本机宿主地址"
+                  data-testid="pg-host-url"
+                  className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 font-mono text-[10.5px] outline-none focus-visible:border-ring"
+                />
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-testid="pg-desktop-retry"
+                  onClick={() => setDesktopRetryTick((tick) => tick + 1)}
+                >
+                  重新连接
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                本机运行 DSH-Wallpaper-Engine：
+                <code className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">npm run host</code>
+                <CopyButton text="npm run host" variant="outline" size="xs" copyKey="lgjs-copy-host" label="复制 npm run host" />
+                <span>· 首次连接请在浏览器弹窗里允许访问本地网络</span>
+              </div>
+            </div>
+          ) : desktop.status === "error" ? (
+            <div
+              data-testid="pg-desktop-fallback"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-[11px] leading-relaxed text-muted-foreground"
+            >
+              <span>{desktop.detail}</span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setDesktopRetryTick((tick) => tick + 1)
+                  setWallpaper("desktop")
+                }}
+              >
+                重试 WGC 桌面
+              </Button>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2">
             <input
               ref={fileRef}
@@ -664,7 +879,7 @@ export function PlaygroundView() {
               <ImageUp /> 上传图片
             </Button>
             <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-              {uploadName ? `已加载 ${uploadName}` : "或使用内置 4 套自绘壁纸"}
+              {uploadName ? `已加载 ${uploadName}` : "或上传图片；默认背景来自本机 WGC 桌面"}
             </span>
           </div>
           <RangeField

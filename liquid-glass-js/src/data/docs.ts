@@ -515,7 +515,7 @@ if (!glass) showStaticFallback();`,
         tone: "info",
         title: "页面数据说明",
         text:
-          "本站交互演示运行的是本仓库 vendored 的真实 liquid-glass-js 渲染器（不是 Canvas2D 仿制）；原理实验中除「超分与 SSAA 对比」使用真实 `createUpscaler()` 外，其余为前端模拟 / 教学近似，读数均在页面内实时计算，不连接任何后端。",
+          "本站交互演示运行的是本仓库 vendored 的真实 liquid-glass-js 渲染器（不是 Canvas2D 仿制）。背景默认尝试连接本机 DSH-Wallpaper-Engine 宿主（`npm run host`），用其中的 `bin/lg-capture.exe`（WGC / Windows Graphics Capture，和 DSH 插件同一套捕获器）实时捕获桌面并透出窗口下层内容；宿主未启动或连接失败时自动回退到本站自绘壁纸或上传图片。原理实验中除「超分与 SSAA 对比」使用真实 `createUpscaler()` 外，其余为前端模拟 / 教学近似，读数均在页面内实时计算，不连接任何后端。",
       },
     ],
   },
@@ -530,7 +530,7 @@ if (!glass) showStaticFallback();`,
           {
             q: "这是 DSH Theme Engine 的 fork 吗？",
             a: [
-              "不是。liquid-glass-js 只提取了「液态玻璃背景」相关的渲染与墨色逻辑（着色器、WebGL2 渲染器、超分 / SSAA、WebGPU 后端、墨色 token、性能守卫），去掉了 DSH 插件系统、桌面捕获、壁纸中枢、灵动岛与宿主路由。",
+              "不是。liquid-glass-js 库本身只包含「液态玻璃背景」相关的渲染与墨色逻辑（着色器、WebGL2 渲染器、超分 / SSAA、WebGPU 后端、墨色 token、性能守卫），不打包桌面捕获。本站演示用的 WGC 捕获器 `lg-capture.exe` 与 `/capture/state`、`/capture/frame.jpg` 路由位于独立的 DSH-Wallpaper-Engine 宿主（复制自 DSH 插件，同一套 Windows Graphics Capture 代码），由页面按需连接本机 `npm run host` 使用。",
               "原 DSH-Theme-Engine 仓库保持完整、未被删改；两边是源码提取关系，见仓库 NOTICE。",
             ],
           },

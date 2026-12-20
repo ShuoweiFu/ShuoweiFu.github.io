@@ -1,14 +1,30 @@
 import { expect, test, type Page } from "@playwright/test"
 
-/** Collect console errors / uncaught exceptions for a clean-console assertion. */
+/**
+ * Collect console errors / uncaught exceptions for a clean-console assertion.
+ * The demo proactively probes the optional local WGC host (127.0.0.1:8787);
+ * a refused/CORS-blocked probe is expected when `npm run host` is not running.
+ */
 function collectErrors(page: Page): string[] {
   const errors: string[] = []
+  const localHostNoise = (text: string, url = "") =>
+    /127\.0\.0\.1:\d+\/wallpaper-engine\/capture/.test(text) ||
+    /127\.0\.0\.1:\d+\/wallpaper-engine\/capture/.test(url) ||
+    /\/nope-host\/capture\/(state|frame\.jpg)/.test(url)
   page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`)
+    if (msg.type() !== "error") return
+    const text = msg.text()
+    if (localHostNoise(text, msg.location().url)) return
+    errors.push(`console.error: ${text}`)
   })
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`))
   return errors
 }
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+)
 
 test("首页加载：标题、版本号与核心区块", async ({ page }) => {
   const errors = collectErrors(page)
@@ -224,4 +240,50 @@ test("移动端 390px 视口下所有主路由无横向溢出，菜单可用", a
   await menu.getByRole("link", { name: /技术文档/ }).click()
   await expect(page.getByRole("heading", { level: 1, name: "技术文档" })).toBeVisible()
   await expect(menu).toHaveCount(0)
+})
+
+
+test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回退自绘壁纸", async ({ page }) => {
+  const errors = collectErrors(page)
+  let frameHits = 0
+  await page.route("**/mock-host/capture/state*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        platform: "win32",
+        streamOk: true,
+        live: true,
+        available: true,
+        frames: 3,
+        width: 16,
+        height: 10,
+      }),
+    }),
+  )
+  await page.route("**/mock-host/capture/frame.jpg*", (route) => {
+    frameHits += 1
+    return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+  })
+  await page.route("**/nope-host/**", (route) => route.fulfill({ status: 404, body: "no host" }))
+
+  await page.goto("/#/demo")
+  await expect(page.getByTestId("pg-desktop-panel")).toBeVisible()
+
+  // point the demo at a same-origin mocked WGC host (replaces the default 127.0.0.1 probe)
+  await page.getByTestId("pg-host-url").fill("/mock-host")
+  await expect(page.getByTestId("pg-desktop-badge")).toHaveText("实时透出", { timeout: 15_000 })
+  await expect(page.getByTestId("pg-desktop-status")).toContainText("WGC 实时透出窗口下层内容")
+  await page.waitForTimeout(500)
+  expect(frameHits).toBeGreaterThan(1)
+
+  // broken host → automatic fallback to self-drawn aurora + visible notice
+  await page.getByTestId("pg-host-url").fill("/nope-host")
+  await expect(page.getByTestId("pg-desktop-fallback")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("pg-desktop-fallback")).toContainText("未连上 WGC 宿主")
+  await expect(page.getByTestId("pg-wallpaper")).toContainText("极光")
+
+  await page.waitForTimeout(400)
+  expect(errors).toEqual([])
 })

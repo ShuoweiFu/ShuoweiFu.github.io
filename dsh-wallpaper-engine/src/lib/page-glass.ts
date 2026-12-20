@@ -72,12 +72,19 @@ function plateContrast(tokens: Record<string, string>, ink: "dark" | "light", sa
 /** Pick the pane polarity + ink + tokens that stay legible over this wallpaper sample. */
 export function choosePageTheme(
   sample: PageInkInput,
-  options: { tint?: number; veil?: number; inkLock?: "auto" | "dark" | "light"; target?: number } = {},
+  options: {
+    tint?: number
+    veil?: number
+    inkLock?: "auto" | "dark" | "light"
+    glassLock?: "auto" | "dark" | "light"
+    target?: number
+  } = {},
 ): PageThemeChoice {
   const tint = Math.min(1, Math.max(0, options.tint ?? 0.55))
   const baseVeil = Math.min(1, Math.max(0, options.veil ?? 0.34))
   const target = options.target ?? 7
   const lock = options.inkLock ?? "auto"
+  const glass = options.glassLock ?? "auto"
   const sampleGrey = greyFromLum(sample.content)
   // Frost needed for a specific ink polarity on a dark/light pane (same WCAG 7:1
   // math as decideInk's alphaFor, but without letting the pane switch polarity).
@@ -107,6 +114,13 @@ export function choosePageTheme(
     const tokens = flattenGlassTokens(glassTokens(tint, veil, ink, { force: mode }), mode)
     const contrast = plateContrast(tokens, ink, sampleGrey)
     return { mode, ink, veil, tokens, contrast }
+  }
+  // Explicit glass polarity (浅色玻璃 / 深色玻璃) wins over the ink lock; ink
+  // still follows the request or, when automatic, contrasts with the pane.
+  if (glass !== "auto") {
+    const mode: "light" | "dark" = glass === "light" ? "light" : "dark"
+    const ink = lock !== "auto" ? lock : mode === "dark" ? "light" : "dark"
+    return build(mode, ink)
   }
   if (lock !== "auto") {
     const mode: "light" | "dark" = lock === "dark" ? "light" : "dark"
