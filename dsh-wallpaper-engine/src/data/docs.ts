@@ -209,13 +209,13 @@ iframe.contentWindow.postMessage({ type: "applyUserProperties", properties: { ..
   },
   {
     id: "yuyu",
-    title: "音域回响与网页音频（音频响应壁纸）",
+    title: "音频响应网页壁纸（含音域回响）",
     mono: "DOC.04B / AUDIO ECHO",
     blocks: [
       {
         kind: "p",
         text:
-          "**音域回响**（Wallpaper Engine workshop id `3747222633`）是一张音频响应型网页壁纸：它在沙箱 iframe 里调用 `wallpaperRegisterAudioListener(cb)`，期待引擎送入 **128 段频谱**；同时它有自己的浅色 / 深色开关（`project.json` 里的 `light / day / bright` 布尔属性）。DSH-Wallpaper-Engine 的 `src/client/we-audio.js` 把这条链路完整提取了出来；本站 `#/demo` 也按同样规则支持。",
+          "**所有音频响应型网页壁纸**（代表是音域回响，Wallpaper Engine workshop id `3747222633`）都会在沙箱 iframe 里调用 `wallpaperRegisterAudioListener(cb)`，期待引擎送入 **128 段频谱**；自带浅色 / 深色开关的壁纸还会在 `project.json` 里声明 `light / day / bright` 布尔属性。DSH-Wallpaper-Engine 的 `src/client/we-audio.js` 与本站 `#/demo` 对任意网页壁纸一视同仁，不按壁纸 id 写死。",
       },
       {
         kind: "list",
@@ -247,7 +247,7 @@ const scheme = resolveWallpaperScheme({ id: "3747222633", props: { isLight: true
         tone: "info",
         title: "在交互演示里体验",
         text:
-          "选一个网页壁纸（本机 WE 里的音域回响，或「本地上传」一个带 project.json 的网页文件夹），属性面板顶部会出现「音域回响 · 网页壁纸音频与自有属性」：可切换它自带的明暗开关、调整其他属性；未启用系统音频时用合成谱驱动，点「启用系统音频」后改为真实系统音频的 128 段频谱。",
+          "选任意网页壁纸（本机 WE 或「本地上传」的网页文件夹），属性面板顶部会出现「音频响应网页壁纸 · 音频与自有属性」：可切换它自带的明暗开关、调整其他属性；未启用系统音频时用合成谱驱动，点「启用系统音频」后改为真实系统音频的 128 段频谱。",
       },
     ],
   },

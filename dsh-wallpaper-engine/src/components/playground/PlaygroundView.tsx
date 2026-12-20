@@ -148,6 +148,7 @@ const MAX_PRESETS = 24
 const PAGE_SIZE = 24
 const YUYU_WALLPAPER_ID = "3747222633"
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8787/wallpaper-engine"
+const BRIDGE_URL_KEY = "we-site-bridge-url"
 
 /** 音域回响 exposes its own light/dark switch as a boolean light|day|bright property. */
 function detectLightProp(props: Record<string, unknown>): { key: string; scheme: "light" | "dark" } | null {
@@ -1049,7 +1050,7 @@ export function PlaygroundView() {
           got = true
           setAudioState("live")
           setAudioDetail("本机宿主频谱 · 128 bins")
-          pushLog("ok", "音域回响：收到本机宿主 128 段频谱（/audio/stream）")
+          pushLog("ok", "音频响应壁纸：收到本机宿主 128 段频谱（/audio/stream）")
         }
       }
       setAudioState("requesting")
@@ -1160,7 +1161,7 @@ export function PlaygroundView() {
       audioPumpRef.current = pump
       setAudioState("live")
       setAudioDetail("系统音频 · 128 bins")
-      pushLog("ok", "音域回响：已启用系统音频捕获（getDisplayMedia + AnalyserNode 128 bins）")
+      pushLog("ok", "音频响应壁纸：已启用系统音频捕获（getDisplayMedia + AnalyserNode 128 bins）")
     },
     [pushLog],
   )
@@ -1169,25 +1170,27 @@ export function PlaygroundView() {
     async (fromUser: boolean) => {
       const frame = iframeRef.current
       if (!frame || audioPumpRef.current) return
-      setAudioState("requesting")
-      setAudioDetail("正在尝试本机宿主频谱…")
-      if (bridge.status === "connected") {
-        const started = await beginHostAudio(frame)
-        if (started) return
-      }
-      if (audioPumpRef.current) return
+      // A real click must open the system-audio picker immediately: never wait
+      // on the host helper first (a host without lg-audio.exe would swallow the
+      // gesture and leave the button doing nothing).
       if (fromUser) {
         try {
           await beginCaptureAudio(frame)
-          return
         } catch (error) {
           setAudioState("denied")
           setAudioDetail(errorText(error))
           pushLog("warn", `系统音频未启用：${errorText(error)}`)
-          toast.info("未启用系统音频：音域回响继续使用内置合成谱")
-          return
+          toast.info("未启用系统音频：继续使用内置合成谱")
         }
+        return
       }
+      if (bridge.status === "connected") {
+        setAudioState("requesting")
+        setAudioDetail("正在尝试本机宿主频谱…")
+        const started = await beginHostAudio(frame)
+        if (started) return
+      }
+      if (audioPumpRef.current) return
       setAudioState("needs-user")
       setAudioDetail("点击「启用系统音频」后送入 128 段真实频谱；未授权时使用内置合成谱")
     },
@@ -1197,7 +1200,7 @@ export function PlaygroundView() {
   const toggleWebAudio = () => {
     if (audioPumpRef.current) {
       stopWebAudio()
-      pushLog("info", "已停止系统音频，音域回响回到内置合成谱")
+      pushLog("info", "已停止系统音频，音频响应壁纸回到内置合成谱")
     } else {
       void startWebAudio(true)
     }
@@ -1286,10 +1289,10 @@ export function PlaygroundView() {
             : "内置合成谱（未启用系统音频）"
 
   /* ───────── bridge connect / disconnect ───────── */
-  const connectBridge = async () => {
-    const base = (bridgeUrl.trim() || DEFAULT_BRIDGE_URL).replace(/\/+$/, "")
+  const connectBridge = async (options: { baseUrl?: string; silent?: boolean } = {}) => {
+    const base = ((options.baseUrl ?? bridgeUrl).trim() || DEFAULT_BRIDGE_URL).replace(/\/+$/, "")
     setBridge({ status: "connecting", baseUrl: base, items: [] })
-    pushLog("info", `连接本机宿主 ${base}/we …`)
+    pushLog("info", `${options.silent ? "自动重连" : "连接"}本机宿主 ${base}/we …`)
     try {
       const response = await fetch(`${base}/we`, { cache: "no-store" })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -1315,9 +1318,16 @@ export function PlaygroundView() {
         "ok",
         `本机宿主已连接：installed=${Boolean(data.installed)} · items=${items.length}${data.running ? " · WE 运行中" : ""}${data.current ? ` · 当前「${data.current.title}」` : ""}`,
       )
-      toast.success(
-        data.installed ? `已连接本机 Wallpaper Engine（${items.length} 项）` : "已连接本地宿主，但未检测到 Wallpaper Engine",
-      )
+      try {
+        window.localStorage.setItem(BRIDGE_URL_KEY, base)
+      } catch {
+        /* storage may be blocked */
+      }
+      if (!options.silent) {
+        toast.success(
+          data.installed ? `已连接本机 Wallpaper Engine（${items.length} 项）` : "已连接本地宿主，但未检测到 Wallpaper Engine",
+        )
+      }
       if (data.current?.id && items.some((item) => item.id === data.current?.id)) setAppliedKey(`bridge:${data.current.id}`)
       if (items.length) {
         setSourceTab("bridge")
@@ -1325,6 +1335,12 @@ export function PlaygroundView() {
       }
     } catch (error) {
       const message = errorText(error)
+      if (options.silent) {
+        // Auto-reconnect on page load is best effort: stay disconnected quietly.
+        setBridge({ status: "disconnected", baseUrl: "", items: [] })
+        pushLog("info", "自动重连本机宿主失败（npm run host 可能未启动），点「连接」可手动重试")
+        return
+      }
       setBridge({ status: "error", baseUrl: base, items: [], error: message })
       pushLog("warn", `连接本机宿主失败：${message}（请在本机运行 DSH-Wallpaper-Engine 的 npm run host）`)
       toast.error(`连接失败：${message}`)
@@ -1332,11 +1348,30 @@ export function PlaygroundView() {
   }
 
   const disconnectBridge = () => {
+    try {
+      window.localStorage.removeItem(BRIDGE_URL_KEY)
+    } catch {
+      /* storage may be blocked */
+    }
     setBridge({ status: "disconnected", baseUrl: "", items: [] })
     pushLog("info", "已断开本机 Wallpaper Engine 宿主")
     if (sourceTab === "bridge") setSourceTab("demo")
     if (appliedKey.startsWith("bridge:")) setAppliedKey("demo:2481001")
   }
+
+  // If this browser connected to a local host before, reconnect automatically on visit.
+  useEffect(() => {
+    let stored = ""
+    try {
+      stored = window.localStorage.getItem(BRIDGE_URL_KEY) || ""
+    } catch {
+      return
+    }
+    if (!stored) return
+    setBridgeUrl(stored)
+    void connectBridge({ baseUrl: stored, silent: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /* ───────── custom uploads (cached in IndexedDB, served via Service Worker) ───────── */
   const selectLocal = (id: string) => {
@@ -2447,7 +2482,7 @@ npm run host`}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex items-center gap-1.5 text-xs font-medium">
-                      <AudioLines className="size-3.5 text-accent-text" aria-hidden="true" /> 音域回响 · 网页壁纸音频与自有属性
+                      <AudioLines className="size-3.5 text-accent-text" aria-hidden="true" /> 音频响应网页壁纸 · 音频与自有属性
                     </span>
                     <span className="text-[11px] leading-relaxed text-muted-foreground" data-testid="pg-audio-status">
                       {audioStatusText}
@@ -2463,22 +2498,32 @@ npm run host`}
                     {audioState === "live" ? "停止系统音频" : audioState === "requesting" ? "等待授权…" : "启用系统音频"}
                   </Button>
                 </div>
+                {audioState !== "live" ? (
+                  <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                    点击「启用系统音频」后，在浏览器弹窗里选择要共享的标签页 / 屏幕，并勾选「共享音频 / Share audio」；
+                    所有调用 wallpaperRegisterAudioListener 的音频响应网页壁纸都会收到 128 段频谱。未授权时使用内置合成谱。
+                  </p>
+                ) : null}
                 {isYuyuWeb ? (
                   <div
                     data-testid="pg-yuyu-scheme"
                     className="rounded-md border border-accent/30 bg-accent/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-foreground/85"
                   >
-                    音域回响适配：
+                    明暗适配（适用于所有自带浅色/深色开关的网页壁纸）：
                     {lightSwitch
-                      ? `检测到自有明暗开关 ${lightSwitch.key} = ${lightSwitch.scheme === "light"} → 画面为${lightSwitch.scheme === "light" ? "浅色" : "深色"}（玻璃跟随画面取${lightSwitch.scheme === "light" ? "浅色" : "深色"}，文字取反为${lightSwitch.scheme === "light" ? "深色墨" : "浅色墨"}）`
-                      : "等待读取自有明暗开关属性（light / day / bright）"}
+                      ? `检测到 ${lightSwitch.key} = ${lightSwitch.scheme === "light"} → 画面为${lightSwitch.scheme === "light" ? "浅色" : "深色"}（玻璃跟随画面取${lightSwitch.scheme === "light" ? "浅色" : "深色"}，文字取反为${lightSwitch.scheme === "light" ? "深色墨" : "浅色墨"}）`
+                      : "该壁纸未声明 bool 型浅色开关（light / day / bright）"}
                   </div>
                 ) : null}
                 {webPropsSchema.length > 0 ? (
-                  <div className="flex flex-col gap-2.5" data-testid="pg-web-props">
-                    <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">
-                      WEB WALLPAPER PROPS · {webPropsSchema.length}
-                    </span>
+                  <div className="flex flex-col gap-2" data-testid="pg-web-props">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">
+                        WEB WALLPAPER PROPS · {webPropsSchema.length}
+                      </span>
+                      <span className="font-mono text-[9px] text-muted-foreground">滚动查看 ↕</span>
+                    </div>
+                    <div className="scrollbar-thin flex max-h-[clamp(200px,38vh,360px)] flex-col gap-2.5 overflow-y-auto rounded-md border border-border/70 bg-background/30 p-2 pr-2.5">
                     {webPropsSchema.map((prop) => {
                       if (prop.type === "text") {
                         return (
@@ -2560,10 +2605,11 @@ npm run host`}
                       }
                       return null;
                     })}
+                    </div>
                   </div>
                 ) : (
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    该网页壁纸没有声明 project.json 属性；也可以点「启用系统音频」把正在播放的声音变成 128 段频谱送给它（例如音域回响）。
+                    该网页壁纸没有声明 project.json 属性；也可以在播放音频时点「启用系统音频」，把声音变成 128 段频谱送给它。
                   </p>
                 )}
               </div>

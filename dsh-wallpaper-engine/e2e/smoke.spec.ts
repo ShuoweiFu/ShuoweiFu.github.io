@@ -422,6 +422,21 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
   await expect(page.getByTestId("pg-iframe")).toHaveAttribute("src", /127\.0\.0\.1:8787\/wallpaper-engine\/web\/index\.html/)
   await expect(page.frameLocator('[data-testid="pg-iframe"]').locator("h1")).toHaveText("bridge web")
 
+  // user click must open the system-audio picker immediately (never swallowed by the host helper)
+  await page.evaluate(() => {
+    ;(window as unknown as { __gdm: number }).__gdm = 0
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      configurable: true,
+      value: async () => {
+        ;(window as unknown as { __gdm: number }).__gdm += 1
+        throw new DOMException("Permission denied", "NotAllowedError")
+      },
+    })
+  })
+  await page.getByTestId("pg-audio-toggle").click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __gdm: number }).__gdm)).toBe(1)
+  await expect(page.getByTestId("pg-audio-status")).toContainText("未启用系统音频")
+
   // disconnect returns to the simulated source
   await page.getByTestId("pg-bridge-connect").click()
   await expect(page.getByTestId("pg-bridge-status")).toContainText("未连接")
@@ -436,6 +451,12 @@ test("音域回响适配：本地网页壁纸自有属性 / 明暗开关 / 合�
 
   // project.json schema → controls; defaults are injected by the SW shim
   await expect(page.getByTestId("pg-web-props")).toContainText("WEB WALLPAPER PROPS · 4")
+  const scrollBox = await page.getByTestId("pg-web-props").locator(".scrollbar-thin").evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { overflowY: style.overflowY, maxHeight: style.maxHeight }
+  })
+  expect(scrollBox.overflowY).toBe("auto")
+  expect(scrollBox.maxHeight).not.toBe("none")
   await expect(frame.locator("#light-value")).toHaveText("true")
   await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("浅色")
   await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("深色墨")

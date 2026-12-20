@@ -32,6 +32,7 @@ const RELEASES: ReleaseEntry[] = [
       "壁纸预览图：本机 WE 预览通过 CORS /we/preview 拉取并缓存为 blob 缩略图；本地上传的视频抽帧、scene.pkg/场景文件夹由 WebWallGL 首帧截图、网页读取 project.json preview 图，全部持久化在本机 IndexedDB",
       "全网页壁纸：选中的壁纸（模拟画布 / 视频 / 网页 iframe / WebWallGL 场景 / 本地上传）固定铺满整个网页背景，页面头部、卡片、输入框切换为玻璃面板",
       "自适应墨色：对壁纸 24×24 采样（lum / content / busy），由 liquid-glass-js 的 decideInk() + glassTokens() 选择玻璃极性与墨色并把 --background / --card / --foreground / --we-page-frost 等 token 写入全站 CSS 变量，目标 WCAG 7:1，支持手动锁定墨色",
+      "音频响应网页壁纸（含音域回响）通用适配：面板与日志不再写死某张壁纸；点「启用系统音频」立即打开浏览器系统音频选择（不再被宿主频谱探测阻塞），并给出勾选共享音频提示；网页壁纸自有属性列表改为限高滚动区，长设置面板不再把页面拉长",
     ],
     devItems: [
       "仓库新增 src/client/we-audio.js（createWebWallpaperBridge / detectYuyuScheme / resolveWallpaperScheme / paneModeForScheme / inkForScheme，YUYU_WALLPAPER_ID = 3747222633）与 4 项测试；仓库版本升至 1.1.0",
