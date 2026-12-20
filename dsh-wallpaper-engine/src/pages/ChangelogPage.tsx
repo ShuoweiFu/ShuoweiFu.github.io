@@ -17,6 +17,26 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
   {
+    version: "v1.1.0",
+    date: "2026-12-20",
+    title: "本机联动、本地缓存、音域回响适配与库网格分页",
+    summary:
+      "交互演示从纯模拟升级为可直连本机 DSH-Wallpaper-Engine 宿主，并支持视频 / 网页 / 场景的本地上传与持久缓存；补全音域回响（音频响应网页壁纸）的 128 段频谱、自有属性面板与明暗开关适配；修复 578 项真实库一次性渲染的问题。",
+    items: [
+      "「连接本机 Wallpaper Engine」面板改写为人话 3 步指引；直连本机宿主（默认 http://127.0.0.1:8787/wallpaper-engine，CORS + OPTIONS），读取真实 WE 库并真实调用 POST /we/apply 切换壁纸",
+      "本机 WE 视频走 /media Range 流、场景由 WebWallGL 实时渲染、网页经 /web/open 沙箱镜像",
+      "自定义上传视频、网页（单 HTML 或文件夹）、场景（scene.pkg 或含 scene.json 的文件夹）写入本机 IndexedDB（dsh-we-local），刷新后仍在；网页与场景由 Service Worker 的 ./__local/ 虚拟路径提供",
+      "音域回响适配：垫片 wallpaperRegisterAudioListener + 父页面 128 bins 推送（宿主 /audio/stream SSE、getDisplayMedia 系统音频捕获、失败时合成谱兜底）",
+      "网页壁纸自有属性面板（project.json 的 bool / slider / combo / color / text），支持音域回响自带明暗开关并给出玻璃 / 墨色极性说明",
+      "壁纸库分页：每次只渲染 24 项缩略图（loading=lazy + decoding=async），提供「加载更多」，搜索 / 筛选 / 切换来源自动回到首屏",
+    ],
+    devItems: [
+      "仓库新增 src/client/we-audio.js（createWebWallpaperBridge / detectYuyuScheme / resolveWallpaperScheme / paneModeForScheme / inkForScheme，YUYU_WALLPAPER_ID = 3747222633）与 4 项测试；仓库版本升至 1.1.0",
+      "本地网页壁纸上传解析项目内 project.json 为 WebProp schema 并随 IndexedDB 记录保存，Service Worker 将默认属性注入 HTML 垫片",
+      "E2E 增至 12 条：覆盖网页属性与明暗开关、合成频谱驱动、大库 60 项分页加载、本地缓存刷新持久化与模拟宿主联动",
+    ],
+  },
+  {
     version: "v1.0.0",
     date: "2026-12-19",
     title: "首次提取发布：独立的壁纸引擎核心",

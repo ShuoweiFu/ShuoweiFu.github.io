@@ -208,6 +208,50 @@ iframe.contentWindow.postMessage({ type: "applyUserProperties", properties: { ..
     ],
   },
   {
+    id: "yuyu",
+    title: "音域回响与网页音频（音频响应壁纸）",
+    mono: "DOC.04B / AUDIO ECHO",
+    blocks: [
+      {
+        kind: "p",
+        text:
+          "**音域回响**（Wallpaper Engine workshop id `3747222633`）是一张音频响应型网页壁纸：它在沙箱 iframe 里调用 `wallpaperRegisterAudioListener(cb)`，期待引擎送入 **128 段频谱**；同时它有自己的浅色 / 深色开关（`project.json` 里的 `light / day / bright` 布尔属性）。DSH-Wallpaper-Engine 的 `src/client/we-audio.js` 把这条链路完整提取了出来；本站 `#/demo` 也按同样规则支持。",
+      },
+      {
+        kind: "list",
+        ordered: true,
+        items: [
+          "**垫片**（宿主 `web-frame.js` 注入，或本地上传网页由 Service Worker 注入）提供 `wallpaperRegisterAudioListener` 与 WE 运行时占位；页面注册监听后向父页面发送 `{ __lg: \"frame\", kind: \"audio\" }`。",
+          "**父页面控制器** `createWebWallpaperBridge(iframe, { baseUrl })` 收到请求后按优先级推送 `{ __lg: \"audio\", bins }`：① 本机宿主 `/audio/spectrum` 探测 + `/audio/stream` SSE（宿主带 `lg-audio.exe` 时有效，900 ms 无帧自动放弃）；② 用户在页面手势中点击「启用系统音频」后通过 `getDisplayMedia({ video: true, audio: true })` + `AnalyserNode`（`fftSize = 256` → 128 bins，16 ms 推送）；③ 都不可用时垫片内置**合成频谱**持续驱动，壁纸不会停在静止帧。",
+          "**自有属性面板**：`GET /web/props?dir=`（或本地上传文件夹里的 `project.json`）生成 `bool / slider / combo / color / text` 控件，修改后 `postMessage({ __lg: \"props\", props })` 送进页面并由垫片调用 `wallpaperPropertyListener.applyUserProperties`。",
+          "**明暗方案**：`detectYuyuScheme()` / `resolveWallpaperScheme({ id, props, previewLum, previous })` 读取 `light|day|bright` 布尔开关（没有该属性时用预览亮度 0.42 / 0.5 迟滞）；`paneModeForScheme()` 让玻璃跟随画面明暗，`inkForScheme()` 取反得到墨色。",
+        ],
+      },
+      {
+        kind: "code",
+        lang: "js",
+        title: "src/client/we-audio.js",
+        code: `import { createWebWallpaperBridge, resolveWallpaperScheme } from "./src/client/we-audio.js";
+
+const bridge = createWebWallpaperBridge(iframe, {
+  baseUrl: "http://127.0.0.1:8787/wallpaper-engine",
+  onState: (s) => console.log("audio", s.state, s.detail)
+});
+bridge.postProps({ isLight: true });       // 壁纸自有属性
+await bridge.startAudio();                 // 从用户点击调用，可弹出系统音频授权
+const scheme = resolveWallpaperScheme({ id: "3747222633", props: { isLight: true } });
+// → { scheme: "light", source: "prop:isLight=true", yuyu: true }`,
+      },
+      {
+        kind: "callout",
+        tone: "info",
+        title: "在交互演示里体验",
+        text:
+          "选一个网页壁纸（本机 WE 里的音域回响，或「本地上传」一个带 project.json 的网页文件夹），属性面板顶部会出现「音域回响 · 网页壁纸音频与自有属性」：可切换它自带的明暗开关、调整其他属性；未启用系统音频时用合成谱驱动，点「启用系统音频」后改为真实系统音频的 128 段频谱。",
+      },
+    ],
+  },
+  {
     id: "webwallgl",
     title: "WebWallGL 场景引擎",
     mono: "DOC.05 / WEBWALLGL",

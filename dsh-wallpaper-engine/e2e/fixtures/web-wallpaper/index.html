@@ -8,9 +8,26 @@
   <body>
     <h1 id="fixture-title">Local Web Wallpaper OK</h1>
     <p id="fixture-style">stylesheet loaded</p>
+    <p id="light-value">unset</p>
+    <p id="audio-state">audio:none</p>
     <script>
       document.body.dataset.storage = String(typeof window.localStorage !== "undefined");
       document.body.dataset.props = String(typeof window.wallpaperPropertyListener !== "undefined");
+      window.__audioFrames = 0;
+      window.__audioBins = 0;
+      window.wallpaperRegisterAudioListener(function (bins) {
+        window.__audioFrames += 1;
+        window.__audioBins = bins ? bins.length : 0;
+        var el = document.getElementById("audio-state");
+        if (el && window.__audioFrames === 1) el.textContent = "audio:" + window.__audioBins + ":" + (bins && bins[0] > 0 ? "live" : "zero");
+      });
+      window.wallpaperPropertyListener = {
+        applyUserProperties: function (props) {
+          var entry = props && props.isLight;
+          var el = document.getElementById("light-value");
+          if (el && entry) el.textContent = String(entry.value);
+        }
+      };
     </script>
   </body>
 </html>

@@ -18,7 +18,7 @@
 来源仓库：[ShuoweiFu/DSH-Wallpaper-Engine](https://github.com/ShuoweiFu/DSH-Wallpaper-Engine)（从 DSH Theme Engine 提取的壁纸引擎核心）。
 
 - `#/` 首页：定位、它解决什么问题、8 项核心能力、三类壁纸项目、三段接入代码、与 elysia395 对比摘要、三步上手
-- `#/demo` 交互演示：**联动本机 Wallpaper Engine**（连接 `DSH-Wallpaper-Engine` 示例宿主 `npm run host`，读取真实库、视频 Range 流、WebWallGL 场景、网页沙箱镜像与真实 `POST /we/apply`）＋ **自定义上传本机缓存**（视频 / 网页文件夹或单 HTML / scene.pkg 或场景文件夹，IndexedDB 持久化 + Service Worker 虚拟路径，刷新后仍在）＋ 模拟示例、属性面板（fit / pan / flip / rate / volume / muted）与预设导入导出；开发者模式追加 state JSON 与操作日志
+- `#/demo` 交互演示：**联动本机 Wallpaper Engine**（连接 `DSH-Wallpaper-Engine` 示例宿主 `npm run host`，读取真实库、视频 Range 流、WebWallGL 场景、网页沙箱镜像与真实 `POST /we/apply`）＋ **自定义上传本机缓存**（视频 / 网页文件夹或单 HTML / scene.pkg 或场景文件夹，IndexedDB 持久化 + Service Worker 虚拟路径，刷新后仍在）＋ 模拟示例、属性面板（fit / pan / flip / rate / volume / muted）与预设导入导出；**音域回响适配**（128 段频谱推送 / 合成谱兜底 / 网页壁纸自有属性面板 / 自带明暗开关）；真实库大列表分页每次 24 项＋加载更多；开发者模式追加 state JSON 与操作日志
 - `#/compare` 对比 elysia395：来源、形态、视频 / 网页 / 场景处理、玻璃与外观、额外装饰、音频、共存关系、许可的逐项对照，以及本仓库明确不做的部分
 - `#/features` 特性与架构：可点击管线图、可筛选特性矩阵、三类项目处理表、WebWallGL 支持范围、属性表、18 条宿主路由、硬上限与安全约束（开发者模式追加模块来源映射）
 - `#/docs` 技术文档：快速开始、宿主路由、三类壁纸项目、网页沙箱、WebWallGL、属性与预设、elysia 兼容、架构与提取映射、开发者附录、FAQ

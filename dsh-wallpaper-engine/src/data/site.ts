@@ -1,8 +1,8 @@
 export const ENGINE = {
   name: "dsh-wallpaper-engine",
   title: "DSH Wallpaper Engine",
-  version: "1.0.0",
-  versionDisplay: "v1.0.0",
+  version: "1.1.0",
+  versionDisplay: "v1.1.0",
   license: "Apache-2.0",
   description:
     "Wallpaper engine core extracted from DSH-Theme-Engine: Steam / Wallpaper Engine library bridge, video / web / scene project handling, opaque-origin web wallpaper sandbox, WebWallGL scene package reader and WebGL2 renderer, media streaming, audio loopback and read-only elysia395 compatibility.",

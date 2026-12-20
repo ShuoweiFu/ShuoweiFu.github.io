@@ -38,8 +38,8 @@ test("首页加载：标题、版本号与核心区块", async ({ page }) => {
   const errors = collectErrors(page)
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1, name: "DSH Wallpaper Engine" })).toBeVisible()
-  await expect(page.getByTestId("hero-version")).toHaveText("v1.0.0")
-  await expect(page.getByTestId("footer-version")).toContainText("版本 v1.0.0")
+  await expect(page.getByTestId("hero-version")).toHaveText("v1.1.0")
+  await expect(page.getByTestId("footer-version")).toContainText("版本 v1.1.0")
   await expect(page.getByRole("heading", { name: "它解决什么问题" })).toBeVisible()
   await expect(page.getByRole("heading", { name: "核心能力概览" })).toBeVisible()
   await expect(page.getByRole("heading", { name: "三种壁纸项目，三种处理方式" })).toBeVisible()
@@ -84,7 +84,7 @@ test("模式切换持久化；开发者模式展开开发面板，?mode=dev 可�
   await page.goto("/#/demo")
   await expect(page.getByTestId("pg-stage")).toBeVisible()
   await expect(page.getByTestId("pg-dev-panels")).toBeVisible()
-  await expect(page.getByTestId("pg-state-json")).toContainText("dsh-wallpaper-engine@1.0.0")
+  await expect(page.getByTestId("pg-state-json")).toContainText("dsh-wallpaper-engine@1.1.0")
   await expect(page.getByTestId("pg-guard-log")).toBeVisible()
 
   await page.getByTestId("mode-user").click()
@@ -403,4 +403,81 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
   // disconnect returns to the simulated source
   await page.getByTestId("pg-bridge-connect").click()
   await expect(page.getByTestId("pg-bridge-status")).toContainText("未连接")
+})
+
+test("音域回响适配：本地网页壁纸自有属性 / 明暗开关 / 合成频谱驱动", async ({ page }) => {
+  await page.goto("/#/demo")
+  await page.getByTestId("pg-upload-web-dir").setInputFiles(path.resolve(import.meta.dirname, "fixtures/web-wallpaper"))
+  await expect(page.getByTestId("pg-web-runtime")).toBeVisible()
+  const frame = page.frameLocator('[data-testid="pg-iframe"]')
+  await expect(frame.locator("#fixture-title")).toHaveText("Local Web Wallpaper OK")
+
+  // project.json schema → controls; defaults are injected by the SW shim
+  await expect(page.getByTestId("pg-web-props")).toContainText("WEB WALLPAPER PROPS · 4")
+  await expect(frame.locator("#light-value")).toHaveText("true")
+  await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("浅色")
+  await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("深色墨")
+
+  // toggle the wallpaper's own light/day switch → posted to the page, scheme flips
+  await page.getByTestId("pg-webprop-isLight").click()
+  await expect(frame.locator("#light-value")).toHaveText("false")
+  await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("深色")
+  await expect(page.getByTestId("pg-yuyu-scheme")).toContainText("浅色墨")
+  await page.getByTestId("pg-webprop-isLight").click()
+  await expect(frame.locator("#light-value")).toHaveText("true")
+
+  // audio listener: before any real capture, the shim feeds the synthetic 128-bin sweep
+  await expect
+    .poll(async () => frame.locator("body").evaluate((el) => Boolean(el)))
+    .toBe(true)
+  await expect.poll(async () => page.frameLocator('[data-testid="pg-iframe"]').locator("#audio-state").textContent()).toContain("audio:128:")
+  const frames = await page.frameLocator('[data-testid="pg-iframe"]').locator("body").evaluate(() => (window as unknown as { __audioFrames?: number }).__audioFrames ?? 0)
+  expect(frames).toBeGreaterThan(0)
+  await expect(page.getByTestId("pg-audio-status")).toContainText("合成谱")
+  await expect(page.getByTestId("pg-audio-toggle")).toBeVisible()
+})
+
+test("本机大库分页：578 级列表只渲染首屏 24 项，按需加载更多缩略图", async ({ page }) => {
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    id: String(7000 + index),
+    title: `大库壁纸 ${String(index + 1).padStart(2, "0")}`,
+    type: "video",
+    file: `clip-${index}.mp4`,
+    filePath: `D:/Steam/431960/${7000 + index}/clip-${index}.mp4`,
+    dir: `D:/Steam/431960/${7000 + index}`,
+    size: 1024 * 1024,
+    tags: ["Library"],
+  }))
+  await page.route("http://127.0.0.1:8787/wallpaper-engine/**", async (route) => {
+    const url = new URL(route.request().url())
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" }
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors })
+      return
+    }
+    if (url.pathname.endsWith("/we")) {
+      await route.fulfill({
+        status: 200,
+        headers: { ...cors, "content-type": "application/json" },
+        body: JSON.stringify({ ok: true, installed: true, running: true, current: items[0], items }),
+      })
+      return
+    }
+    await route.fulfill({ status: 404, headers: cors, body: "not found" })
+  })
+  await page.goto("/#/demo")
+  await page.getByTestId("pg-bridge-connect").click()
+  await expect(page.getByTestId("pg-bridge-status")).toContainText("60 项")
+  await expect(page.locator('[data-testid^="pg-item-"]')).toHaveCount(24)
+  await expect(page.getByTestId("pg-library-range")).toContainText("显示 24 / 60 项")
+  await page.getByTestId("pg-load-more").click()
+  await expect(page.locator('[data-testid^="pg-item-"]')).toHaveCount(48)
+  await expect(page.getByTestId("pg-library-range")).toContainText("显示 48 / 60 项")
+  await page.getByTestId("pg-load-more").click()
+  await expect(page.locator('[data-testid^="pg-item-"]')).toHaveCount(60)
+  await expect(page.getByTestId("pg-library-range")).toContainText("显示 60 / 60 项")
+  await expect(page.getByTestId("pg-load-more")).toHaveCount(0)
+  // filtering resets pagination to the first page
+  await page.getByTestId("pg-search").fill("大库壁纸")
+  await expect(page.getByTestId("pg-library-range")).toContainText("显示 24 / 60 项")
 })

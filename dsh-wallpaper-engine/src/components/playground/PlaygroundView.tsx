@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
+  AudioLines,
   Box,
   Check,
   Download,
@@ -39,12 +40,14 @@ import {
   makeUploadId,
   mimeForPath,
   parseScenePkg,
+  parseWebProperties,
   putPackage,
   putStoredFile,
   putUpload,
   registerLocalServiceWorker,
   type LocalUpload,
   type PackageEntry,
+  type WebProp,
 } from "@/lib/local-media"
 import { useMode } from "@/lib/mode"
 import { cn } from "@/lib/utils"
@@ -136,7 +139,35 @@ const DEFAULT_WP: WpProps = {
   muted: true,
 }
 const MAX_PRESETS = 24
+const PAGE_SIZE = 24
+const YUYU_WALLPAPER_ID = "3747222633"
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8787/wallpaper-engine"
+
+/** 音域回响 exposes its own light/dark switch as a boolean light|day|bright property. */
+function detectLightProp(props: Record<string, unknown>): { key: string; scheme: "light" | "dark" } | null {
+  for (const key of Object.keys(props)) {
+    const raw = props[key]
+    const flag = raw && typeof raw === "object" && !Array.isArray(raw) && "value" in raw ? (raw as { value?: unknown }).value : raw
+    if (typeof flag === "boolean" && /light|day|bright/i.test(key)) return { key, scheme: flag ? "light" : "dark" }
+  }
+  return null
+}
+
+/** Wallpaper Engine color properties are "r g b" with 0..1 floats. */
+function weColorToHex(value: unknown): string {
+  const parts = String(value ?? "1 1 1").trim().split(/\s+/).map((n) => Math.min(1, Math.max(0, Number(n) || 0)))
+  const [r = 1, g = 1, b = 1] = parts
+  const byte = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0")
+  return `#${byte(r)}${byte(g)}${byte(b)}`
+}
+
+function hexToWeColor(hex: string): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!match) return "1 1 1"
+  const value = parseInt(match[1], 16)
+  const channel = (shift: number) => (Math.floor((value >> shift) & 255) / 255).toFixed(3)
+  return `${channel(16)} ${channel(8)} ${channel(0)}`
+}
 
 const ITEMS: DemoItem[] = [
   { id: "2481001", title: "极光 · 蓝调", type: "video", wallpaper: "aurora", tags: ["Abstract", "4K"], file: "loop.mp4", size: "24.1 MB" },
@@ -267,8 +298,16 @@ export function PlaygroundView() {
   const [localWebUrl, setLocalWebUrl] = useState("")
   const [sceneStatus, setSceneStatus] = useState("")
   const [sceneError, setSceneError] = useState("")
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [webPropsSchema, setWebPropsSchema] = useState<WebProp[]>([])
+  const [webPropValues, setWebPropValues] = useState<Record<string, unknown>>({})
+  const [frameLoadedTick, setFrameLoadedTick] = useState(0)
+  const [audioState, setAudioState] = useState<"idle" | "requesting" | "live" | "needs-user" | "denied">("idle")
+  const [audioDetail, setAudioDetail] = useState("")
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const audioPumpRef = useRef<{ stop: () => void } | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const sceneHostRef = useRef<HTMLDivElement | null>(null)
   const playerRef = useRef<{ dispose?: () => void; setPaused?: (value: boolean) => void } | null>(null)
@@ -408,6 +447,12 @@ export function PlaygroundView() {
       )
     })
   }, [entries, filter, query, sourceTab])
+
+  const visibleEntries = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount])
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [sourceTab, filter, query, bridge.items, uploads.length])
 
   /* ───────── simulated preview canvas: UV mapping follows uFit / uPan / uFlip ───────── */
   useEffect(() => {
@@ -731,6 +776,300 @@ export function PlaygroundView() {
     }
   }, [playing, renderMode, selectedKey])
 
+  /* ───────── web wallpaper runtime: properties (incl. 音域回响 switch) + audio spectrum ───────── */
+  const stopWebAudio = useCallback(() => {
+    const pump = audioPumpRef.current
+    audioPumpRef.current = null
+    try {
+      pump?.stop()
+    } catch {
+      /* already stopped */
+    }
+    setAudioState("idle")
+    setAudioDetail("")
+  }, [])
+
+  const beginHostAudio = useCallback(
+    async (frame: HTMLIFrameElement): Promise<boolean> => {
+      const base = bridge.baseUrl
+      if (!base) return false
+      let probe: { ok?: boolean; running?: boolean } | null = null
+      try {
+        const response = await fetch(`${base}/audio/spectrum`, { cache: "no-store" })
+        if (!response.ok) return false
+        probe = (await response.json()) as { ok?: boolean; running?: boolean }
+      } catch {
+        return false
+      }
+      if (!probe || !(probe.ok || probe.running)) return false
+      let stopped = false
+      let got = false
+      let pollTimer = 0
+      let timeoutTimer = 0
+      const controller = new AbortController()
+      const pump = {
+        stop: () => {
+          if (stopped) return
+          stopped = true
+          controller.abort()
+          if (pollTimer) window.clearInterval(pollTimer)
+          if (timeoutTimer) window.clearTimeout(timeoutTimer)
+          fetch(`${base}/audio/stop`, { cache: "no-store" }).catch(() => {})
+          if (audioPumpRef.current === pump) audioPumpRef.current = null
+          setAudioState((state) => (state === "live" ? "idle" : state))
+        },
+      }
+      audioPumpRef.current = pump
+      const pushBins = (raw: unknown) => {
+        if (stopped) return
+        const list = Array.isArray(raw) ? raw : []
+        const bins = new Array<number>(128)
+        for (let i = 0; i < 128; i += 1) {
+          const value = Number(list[i])
+          bins[i] = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+        }
+        try {
+          frame.contentWindow?.postMessage({ __lg: "audio", bins }, "*")
+        } catch {
+          /* frame gone */
+        }
+        if (!got) {
+          got = true
+          setAudioState("live")
+          setAudioDetail("本机宿主频谱 · 128 bins")
+          pushLog("ok", "音域回响：收到本机宿主 128 段频谱（/audio/stream）")
+        }
+      }
+      setAudioState("requesting")
+      setAudioDetail("等待本机宿主频谱…")
+      const poll = () => {
+        if (pollTimer || stopped) return
+        pollTimer = window.setInterval(async () => {
+          if (stopped) return
+          try {
+            const beat = (await fetch(`${base}/audio/spectrum`, { cache: "no-store" }).then((r) => r.json())) as {
+              ok?: boolean
+              bins?: number[]
+            }
+            if (beat?.ok && Array.isArray(beat.bins)) pushBins(beat.bins)
+          } catch {
+            /* keep polling until stopped */
+          }
+        }, 16)
+      }
+      void (async () => {
+        try {
+          const response = await fetch(`${base}/audio/stream`, { cache: "no-store", signal: controller.signal })
+          if (!response.ok || !response.body) throw new Error(`status ${response.status}`)
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ""
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            let cut = buffer.indexOf("\n\n")
+            while (cut >= 0) {
+              const block = buffer.slice(0, cut)
+              buffer = buffer.slice(cut + 2)
+              cut = buffer.indexOf("\n\n")
+              const line = block.split("\n").find((row) => row.startsWith("data: "))
+              if (!line) continue
+              try {
+                const beat = JSON.parse(line.slice(6)) as { bins?: number[] }
+                if (beat && Array.isArray(beat.bins)) pushBins(beat.bins)
+              } catch {
+                /* half-written frame */
+              }
+            }
+          }
+        } catch {
+          /* stream ended or aborted */
+        }
+        if (!stopped && !got) poll()
+      })()
+      timeoutTimer = window.setTimeout(() => {
+        if (got || stopped) return
+        pump.stop()
+        setAudioState("needs-user")
+        setAudioDetail("本机宿主没有返回频谱（可能缺少 lg-audio.exe），请点击「启用系统音频」")
+      }, 900)
+      return true
+    },
+    [bridge.baseUrl, pushLog],
+  )
+
+  const beginCaptureAudio = useCallback(
+    async (frame: HTMLIFrameElement) => {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("当前浏览器不支持 getDisplayMedia")
+      setAudioState("requesting")
+      setAudioDetail("请在弹窗中选择要共享的标签页 / 屏幕，并勾选「共享音频」…")
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+      const tracks = stream.getAudioTracks()
+      for (const track of stream.getVideoTracks()) {
+        track.stop()
+        stream.removeTrack(track)
+      }
+      if (!tracks.length) {
+        for (const track of stream.getTracks()) track.stop()
+        throw new Error("没有选中音频轨道（请在弹窗里勾选「共享音频」）")
+      }
+      const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Ctor) {
+        for (const track of tracks) track.stop()
+        throw new Error("AudioContext 不可用")
+      }
+      const ctx = new Ctor()
+      if (ctx.state === "suspended") await ctx.resume().catch(() => {})
+      const source = ctx.createMediaStreamSource(new MediaStream(tracks))
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.72
+      source.connect(analyser)
+      const raw = new Uint8Array(analyser.frequencyBinCount)
+      const timer = window.setInterval(() => {
+        analyser.getByteFrequencyData(raw)
+        const bins = new Array<number>(128)
+        for (let i = 0; i < 128; i += 1) bins[i] = (raw[i] ?? 0) / 255
+        try {
+          frame.contentWindow?.postMessage({ __lg: "audio", bins }, "*")
+        } catch {
+          /* frame gone */
+        }
+      }, 16)
+      const pump = {
+        stop: () => {
+          window.clearInterval(timer)
+          for (const track of stream.getTracks()) track.stop()
+          ctx.close().catch(() => {})
+          if (audioPumpRef.current === pump) audioPumpRef.current = null
+        },
+      }
+      audioPumpRef.current = pump
+      setAudioState("live")
+      setAudioDetail("系统音频 · 128 bins")
+      pushLog("ok", "音域回响：已启用系统音频捕获（getDisplayMedia + AnalyserNode 128 bins）")
+    },
+    [pushLog],
+  )
+
+  const startWebAudio = useCallback(
+    async (fromUser: boolean) => {
+      const frame = iframeRef.current
+      if (!frame || audioPumpRef.current) return
+      setAudioState("requesting")
+      setAudioDetail("正在尝试本机宿主频谱…")
+      if (bridge.status === "connected") {
+        const started = await beginHostAudio(frame)
+        if (started) return
+      }
+      if (audioPumpRef.current) return
+      if (fromUser) {
+        try {
+          await beginCaptureAudio(frame)
+          return
+        } catch (error) {
+          setAudioState("denied")
+          setAudioDetail(errorText(error))
+          pushLog("warn", `系统音频未启用：${errorText(error)}`)
+          toast.info("未启用系统音频：音域回响继续使用内置合成谱")
+          return
+        }
+      }
+      setAudioState("needs-user")
+      setAudioDetail("点击「启用系统音频」后送入 128 段真实频谱；未授权时使用内置合成谱")
+    },
+    [beginCaptureAudio, beginHostAudio, bridge.status, pushLog],
+  )
+
+  const toggleWebAudio = () => {
+    if (audioPumpRef.current) {
+      stopWebAudio()
+      pushLog("info", "已停止系统音频，音域回响回到内置合成谱")
+    } else {
+      void startWebAudio(true)
+    }
+  }
+
+  // Listen for the sandboxed web wallpaper asking for audio; cleanup on change/unmount.
+  useEffect(() => {
+    if (renderMode !== "web" || !webSrc) return
+    setAudioState("idle")
+    setAudioDetail("")
+    const onMessage = (event: MessageEvent) => {
+      const frame = iframeRef.current
+      if (!frame || event.source !== frame.contentWindow) return
+      const data = event.data as { __lg?: string; kind?: string; text?: string } | null
+      if (!data || data.__lg !== "frame") return
+      if (data.kind === "audio") {
+        pushLog("info", `网页壁纸请求音频频谱（${data.text || "listener registered"}）`)
+        void startWebAudio(false)
+      }
+    }
+    window.addEventListener("message", onMessage)
+    return () => {
+      window.removeEventListener("message", onMessage)
+      stopWebAudio()
+    }
+  }, [renderMode, webSrc, startWebAudio, stopWebAudio, pushLog])
+
+  // Load the web wallpaper's own property schema (bridge /web/props or cached project.json).
+  useEffect(() => {
+    let alive = true
+    setWebPropsSchema([])
+    setWebPropValues({})
+    setFrameLoadedTick(0)
+    if (renderMode !== "web" || !selected) return
+    const applySchema = (props: WebProp[], origin: string) => {
+      const values: Record<string, unknown> = {}
+      for (const prop of props) if (prop.type !== "text") values[prop.key] = prop.value
+      setWebPropsSchema(props)
+      setWebPropValues(values)
+      if (props.length) pushLog("info", `读取网页壁纸自有属性 ${props.length} 项（${origin}）`)
+    }
+    if (selected.source === "bridge" && selected.dir) {
+      fetch(`${bridge.baseUrl}/web/props?dir=${encodeURIComponent(selected.dir)}`, { cache: "no-store" })
+        .then((response) => response.json())
+        .then((data: { props?: WebProp[] }) => {
+          if (alive) applySchema(Array.isArray(data?.props) ? data.props : [], "/web/props")
+        })
+        .catch((error) => {
+          if (alive) pushLog("warn", `读取网页壁纸属性失败：${errorText(error)}`)
+        })
+    } else if (selected.source === "local" && selected.upload?.webProps?.length) {
+      applySchema(selected.upload.webProps, "project.json")
+    }
+    return () => {
+      alive = false
+    }
+  }, [renderMode, selected, bridge.baseUrl, pushLog])
+
+  // Push property edits to the iframe (shim applies them via applyUserProperties).
+  useEffect(() => {
+    if (renderMode !== "web" || !webSrc || webPropsSchema.length === 0) return
+    try {
+      iframeRef.current?.contentWindow?.postMessage({ __lg: "props", props: webPropValues }, "*")
+    } catch {
+      /* frame gone */
+    }
+  }, [renderMode, webSrc, webPropsSchema, webPropValues, frameLoadedTick])
+
+  const lightSwitch = useMemo(() => detectLightProp(webPropValues), [webPropValues])
+  const isYuyuWeb =
+    renderMode === "web" &&
+    selected?.type === "web" &&
+    ((selected.source === "bridge" && selected.id === YUYU_WALLPAPER_ID) || lightSwitch !== null)
+  const audioStatusText =
+    audioState === "live"
+      ? `实时频谱 · ${audioDetail}`
+      : audioState === "requesting"
+        ? "正在请求音频…"
+        : audioState === "denied"
+          ? `未启用系统音频（${audioDetail}）· 使用内置合成谱`
+          : audioState === "needs-user"
+            ? `${audioDetail || "点击启用系统音频"} · 当前使用内置合成谱`
+            : "内置合成谱（未启用系统音频）"
+
   /* ───────── bridge connect / disconnect ───────── */
   const connectBridge = async () => {
     const base = (bridgeUrl.trim() || DEFAULT_BRIDGE_URL).replace(/\/+$/, "")
@@ -847,7 +1186,19 @@ export function PlaygroundView() {
         }
         name = folderName
       }
-      await putUpload({ id, kind: "web", name, size: total, createdAt: Date.now(), files: count })
+      let webProps: WebProp[] | undefined
+      if (!single) {
+        const withPaths = files.map((file) => ({
+          file,
+          path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+        }))
+        const projectEntry = withPaths.find((item) => /(^|\/)project\.json$/i.test(item.path))
+        if (projectEntry) {
+          const parsed = parseWebProperties(await projectEntry.file.text())
+          if (parsed.length) webProps = parsed
+        }
+      }
+      await putUpload({ id, kind: "web", name, size: total, createdAt: Date.now(), files: count, webProps })
       await registerLocalServiceWorker()
       await refreshUploads()
       selectLocal(id)
@@ -1166,7 +1517,7 @@ export function PlaygroundView() {
   }, [bridge.baseUrl, selected])
 
   const stateSnapshot = {
-    library: "dsh-wallpaper-engine@1.0.0",
+    library: "dsh-wallpaper-engine@1.1.0",
     simulated: selected?.source === "demo",
     sourceTab,
     selected: selected
@@ -1190,6 +1541,15 @@ export function PlaygroundView() {
       items: bridge.items.length,
       error: bridge.error ?? null,
     },
+    webRuntime:
+      renderMode === "web"
+        ? {
+            audio: { state: audioState, detail: audioDetail },
+            props: webPropsSchema.map((prop) => ({ key: prop.key, type: prop.type, value: webPropValues[prop.key] })),
+            yuyu: isYuyuWeb,
+            lightSwitch,
+          }
+        : null,
     localCache: {
       storage: "IndexedDB dsh-we-local",
       uploads: uploads.map((u) => ({ id: u.id, kind: u.kind, name: u.name, files: u.files, size: u.size })),
@@ -1254,30 +1614,81 @@ export function PlaygroundView() {
               </Button>
             )}
           </div>
+          <div className="rounded-lg border border-border bg-secondary/30 p-3 text-[12px] leading-relaxed">
+            <p className="font-medium text-foreground">怎么用？就 3 步：</p>
+            <ol className="mt-1.5 flex list-decimal flex-col gap-1.5 pl-5 text-muted-foreground marker:font-mono marker:text-[11px] marker:text-accent-text">
+              <li>
+                在电脑上打开 <b className="text-foreground">DSH-Wallpaper-Engine</b> 文件夹；还没有的话先看下面「第一次用」里的下载命令。
+              </li>
+              <li>
+                在这个文件夹里打开终端（PowerShell / CMD），运行{" "}
+                <code className="rounded bg-background px-1 py-0.5 font-mono text-[11px] text-foreground">npm run host</code>，看到{" "}
+                <code className="rounded bg-background px-1 py-0.5 font-mono text-[11px] text-foreground">
+                  host on http://127.0.0.1:8787/wallpaper-engine
+                </code>{" "}
+                后<b className="text-foreground">不要关那个黑窗口</b>。
+              </li>
+              <li>
+                回到这里，地址栏不用改，点右上角黑色的 <b className="text-foreground">连接</b> 按钮。
+              </li>
+            </ol>
+          </div>
           <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-            在 GitHub Pages 上页面是静态的，浏览器不能直接读取本机磁盘或 Steam；但可以直连本机运行的{" "}
-            <code className="font-mono text-[11px]">DSH-Wallpaper-Engine</code> 示例宿主（默认{" "}
-            <code className="font-mono text-[11px]">http://127.0.0.1:8787/wallpaper-engine</code>）。宿主已返回 CORS 头并应答{" "}
-            <code className="font-mono text-[11px]">OPTIONS</code>，而浏览器把回环地址视为潜在可信来源，所以 HTTPS 页面也能访问
-            localhost。
+            为什么要这样？这个网页在浏览器里运行，出于安全不能自己打开你电脑上的程序或读取 Steam 文件夹；必须先在你电脑上启动一个“本机助手”（就是上面第
+            2 步的 <code className="font-mono text-[11px]">npm run host</code>），网页再通过{" "}
+            <code className="font-mono text-[11px]">http://127.0.0.1:8787</code> 跟它说话。连接后看到的壁纸库、预览图、视频和场景都来自你电脑上真实的
+            Wallpaper Engine。
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-border bg-code px-3 py-2 font-mono text-[11px] leading-relaxed text-code-foreground">
+          <details className="rounded-lg border border-border bg-background/60 px-3 py-2 text-[11.5px]">
+            <summary className="cursor-pointer font-medium text-foreground select-none">第一次用？点这里复制命令</summary>
+            <div className="mt-2 flex flex-col gap-1.5">
+              <pre className="overflow-x-auto rounded-md border border-white/10 bg-code px-3 py-2 font-mono text-[11px] leading-relaxed text-code-foreground">
 {`git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
-cd DSH-Wallpaper-Engine && npm run host
-# 然后在上面的地址栏保持默认地址，点「连接」`}
-          </pre>
+cd DSH-Wallpaper-Engine
+npm run host`}
+              </pre>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                如果 git 报 <code className="font-mono">SSL certificate</code> 错误，把第一行换成：
+                <code className="mt-1 block rounded bg-secondary/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
+                  git -c http.sslVerify=false clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
+                </code>
+              </p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                想先确认助手真的在跑：新标签页打开{" "}
+                <a
+                  href="http://127.0.0.1:8787/wallpaper-engine/we"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="font-mono text-accent-text underline-offset-2 hover:underline"
+                >
+                  http://127.0.0.1:8787/wallpaper-engine/we
+                </a>
+                ，看到一大段 JSON（里面有 <code className="font-mono">"installed": true</code>）就说明正常。
+              </p>
+            </div>
+          </details>
           {bridge.status === "connected" ? (
             <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11.5px] leading-relaxed text-foreground/85">
               {bridge.installed
-                ? `已读取本机 Wallpaper Engine 库：${bridge.items.length} 个壁纸项目${bridge.current ? `，当前桌面壁纸「${bridge.current.title}」` : ""}。视频走本机 /media Range 流，场景由本机宿主提供 /wwgl 条目并由本站 WebWallGL 实时渲染，网页壁纸经 /web/open 沙箱镜像；点「应用选中项」会真实调用 POST /we/apply 让 Wallpaper Engine 切换壁纸。`
-                : "已连接本地宿主，但本机未检测到 Wallpaper Engine（/we 返回 installed: false）。仍可在「本地上传」里使用自定义壁纸。"}
+                ? `连接成功！读到本机 Wallpaper Engine 里 ${bridge.items.length} 个壁纸${bridge.current ? `，桌面正在用的是「${bridge.current.title}」` : ""}。切到下方「壁纸库 → 本机 WE」就能挑壁纸；点「应用选中项」会真的让 Wallpaper Engine 切换壁纸。`
+                : "连上了本机助手，但没在电脑上找到 Wallpaper Engine（/we 返回 installed: false）。你仍然可以用下面的「自定义上传」。"}
             </p>
           ) : null}
           {bridge.status === "error" ? (
-            <p className="rounded-lg border border-destructive/25 bg-destructive/[0.05] px-3 py-2 text-[11.5px] leading-relaxed text-destructive">
-              连接失败：{bridge.error}。请确认已在本机运行 <code className="font-mono">npm run host</code>（或稍新版本的
-              DSH-Wallpaper-Engine 宿主，带回 CORS 头），且地址与端口一致。
-            </p>
+            <div
+              className="rounded-lg border border-destructive/25 bg-destructive/[0.05] px-3 py-2 text-[11.5px] leading-relaxed text-destructive"
+              data-testid="pg-bridge-error"
+            >
+              <p className="font-medium">连不上本机助手。</p>
+              <p className="mt-1">
+                {/fetch|network|failed/i.test(bridge.error || "")
+                  ? "浏览器访问 http://127.0.0.1:8787 没有任何回应——最常见的原因是第 2 步的 npm run host 还没运行，或者那个黑窗口已经被关掉了。"
+                  : `本机助手返回了错误：${bridge.error}`}
+              </p>
+              <p className="mt-1">
+                请重新按上面 3 步做一遍；如果你已经开着 npm run host，检查一下端口是不是 8787（被占用时可以换端口启动，再把上面的地址改成对应端口）。
+              </p>
+            </div>
           ) : null}
         </section>
 
@@ -1459,9 +1870,11 @@ cd DSH-Wallpaper-Engine && npm run host
             webSrc ? (
               <iframe
                 key={webSrc}
+                ref={iframeRef}
                 data-testid="pg-iframe"
                 title={`网页壁纸：${selected.title}`}
                 src={webSrc}
+                onLoad={() => setFrameLoadedTick((tick) => tick + 1)}
                 sandbox={
                   selected.source === "local"
                     ? "allow-scripts allow-pointer-lock allow-same-origin"
@@ -1605,7 +2018,7 @@ cd DSH-Wallpaper-Engine && npm run host
             size="sm"
           />
           <div className="scrollbar-thin grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3" data-testid="pg-library">
-            {filtered.map((entry) => {
+            {visibleEntries.map((entry) => {
               const itemMeta = TYPE_META[entry.type]
               const active = entry.key === selected?.key
               const isCurrent = entry.key === applied?.key
@@ -1634,6 +2047,7 @@ cd DSH-Wallpaper-Engine && npm run host
                         src={entry.thumb}
                         alt=""
                         loading="lazy"
+                        decoding="async"
                         className="relative z-[1] block h-full w-full object-cover"
                         onError={(event) => {
                           event.currentTarget.style.display = "none"
@@ -1675,10 +2089,28 @@ cd DSH-Wallpaper-Engine && npm run host
               </p>
             ) : null}
           </div>
+          {filtered.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span data-testid="pg-library-range">
+                显示 {Math.min(visibleCount, filtered.length)} / {filtered.length} 项（当前来源共{" "}
+                {entries.filter((e) => e.source === sourceTab).length} 项，缩略图按需懒加载）
+              </span>
+              {filtered.length > visibleEntries.length ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-testid="pg-load-more"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                >
+                  加载更多（还有 {filtered.length - visibleEntries.length} 项）
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <span className="font-mono text-[10.5px] text-muted-foreground">
-              {filtered.length} / {entries.filter((e) => e.source === sourceTab).length} 项 · 当前壁纸：
-              {applied?.title ?? "—"}
+              当前壁纸：{applied?.title ?? "—"}
             </span>
             <Button type="button" size="sm" variant="outline" data-testid="pg-apply" onClick={() => void applySelected()}>
               {selected?.source === "bridge" ? "应用选中项（真实 POST /we/apply）" : "应用选中项"}
@@ -1699,6 +2131,132 @@ cd DSH-Wallpaper-Engine && npm run host
               </h2>
               <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">PROPERTIES · WP</span>
             </header>
+            {renderMode === "web" ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-border bg-secondary/25 p-3" data-testid="pg-web-runtime">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex items-center gap-1.5 text-xs font-medium">
+                      <AudioLines className="size-3.5 text-accent-text" aria-hidden="true" /> 音域回响 · 网页壁纸音频与自有属性
+                    </span>
+                    <span className="text-[11px] leading-relaxed text-muted-foreground" data-testid="pg-audio-status">
+                      {audioStatusText}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={audioState === "live" ? "outline" : "secondary"}
+                    data-testid="pg-audio-toggle"
+                    onClick={toggleWebAudio}
+                  >
+                    {audioState === "live" ? "停止系统音频" : audioState === "requesting" ? "等待授权…" : "启用系统音频"}
+                  </Button>
+                </div>
+                {isYuyuWeb ? (
+                  <div
+                    data-testid="pg-yuyu-scheme"
+                    className="rounded-md border border-accent/30 bg-accent/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-foreground/85"
+                  >
+                    音域回响适配：
+                    {lightSwitch
+                      ? `检测到自有明暗开关 ${lightSwitch.key} = ${lightSwitch.scheme === "light"} → 画面为${lightSwitch.scheme === "light" ? "浅色" : "深色"}（玻璃跟随画面取${lightSwitch.scheme === "light" ? "浅色" : "深色"}，文字取反为${lightSwitch.scheme === "light" ? "深色墨" : "浅色墨"}）`
+                      : "等待读取自有明暗开关属性（light / day / bright）"}
+                  </div>
+                ) : null}
+                {webPropsSchema.length > 0 ? (
+                  <div className="flex flex-col gap-2.5" data-testid="pg-web-props">
+                    <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">
+                      WEB WALLPAPER PROPS · {webPropsSchema.length}
+                    </span>
+                    {webPropsSchema.map((prop) => {
+                      if (prop.type === "text") {
+                        return (
+                          <p key={prop.key} className="text-[11px] leading-relaxed text-muted-foreground">
+                            {prop.text}
+                          </p>
+                        );
+                      }
+                      if (prop.type === "bool") {
+                        return (
+                          <label
+                            key={prop.key}
+                            className="flex items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-xs text-muted-foreground"
+                          >
+                            <span>{prop.text}</span>
+                            <Switch
+                              aria-label={prop.text}
+                              data-testid={`pg-webprop-${prop.key}`}
+                              checked={Boolean(webPropValues[prop.key])}
+                              onCheckedChange={(v) => setWebPropValues((prev) => ({ ...prev, [prop.key]: v }))}
+                            />
+                          </label>
+                        );
+                      }
+                      if (prop.type === "slider") {
+                        const value = Number(webPropValues[prop.key] ?? prop.min ?? 0)
+                        return (
+                          <RangeField
+                            key={prop.key}
+                            label={prop.text}
+                            value={value}
+                            min={prop.min ?? 0}
+                            max={prop.max ?? 1}
+                            step={prop.step ?? 0.01}
+                            display={value.toFixed(2)}
+                            onChange={(v) => setWebPropValues((prev) => ({ ...prev, [prop.key]: v }))}
+                            testId={`pg-webprop-${prop.key}`}
+                          />
+                        );
+                      }
+                      if (prop.type === "combo") {
+                        return (
+                          <div key={prop.key} className="flex flex-col gap-1.5">
+                            <span className="text-xs text-muted-foreground">{prop.text}</span>
+                            <Select
+                              value={String(webPropValues[prop.key] ?? "")}
+                              onValueChange={(v) => setWebPropValues((prev) => ({ ...prev, [prop.key]: v }))}
+                            >
+                              <SelectTrigger data-testid={`pg-webprop-${prop.key}`} aria-label={prop.text}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {(prop.options ?? []).map((option, index) => (
+                                  <SelectItem key={`${String(option.value)}-${index}`} value={String(option.value)}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        );
+                      }
+                      if (prop.type === "color") {
+                        return (
+                          <label key={prop.key} className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                            <span>{prop.text}</span>
+                            <input
+                              type="color"
+                              aria-label={prop.text}
+                              data-testid={`pg-webprop-${prop.key}`}
+                              value={weColorToHex(webPropValues[prop.key])}
+                              onChange={(event) =>
+                                setWebPropValues((prev) => ({ ...prev, [prop.key]: hexToWeColor(event.target.value) }))
+                              }
+                              className="h-7 w-12 cursor-pointer rounded border border-border bg-transparent"
+                            />
+                          </label>
+                        );
+                      }
+                      return null;
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    该网页壁纸没有声明 project.json 属性；也可以点「启用系统音频」把正在播放的声音变成 128 段频谱送给它（例如音域回响）。
+                  </p>
+                )}
+              </div>
+            ) : null}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="pg-fit" className="text-xs text-muted-foreground">
                 对齐方式 fit

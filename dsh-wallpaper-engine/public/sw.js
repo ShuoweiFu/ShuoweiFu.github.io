@@ -93,20 +93,93 @@ async function findFileKey(id, wantedLower) {
 }
 
 const SHIM = `<script>(function(){
-  try {
-    function store(){var m=new Map();return{getItem:function(k){k=String(k);return m.has(k)?m.get(k):null;},setItem:function(k,v){m.set(String(k),String(v));},removeItem:function(k){m.delete(String(k));},clear:function(){m.clear();},key:function(i){var k=Array.from(m.keys());return i<k.length?k[i]:null;},get length(){return m.size;}};}
-    var ls=store(),ss=store();
-    try{Object.defineProperty(window,'localStorage',{configurable:true,get:function(){return ls;}});}catch(e){}
-    try{Object.defineProperty(window,'sessionStorage',{configurable:true,get:function(){return ss;}});}catch(e){}
-    window.__weUserProperties={};
-    window.wallpaperPropertyListener=Object.assign({},window.wallpaperPropertyListener||{});
-    window.addEventListener('message',function(ev){var d=ev.data||{};if(d.type==='applyUserProperties'&&d.properties){Object.assign(window.__weUserProperties,d.properties);try{if(window.wallpaperPropertyListener&&typeof window.wallpaperPropertyListener.applyUserProperties==='function')window.wallpaperPropertyListener.applyUserProperties(d.properties);}catch(e){}}});
-  } catch(e){}
+  function makeStore(){var m=new Map();return{getItem:function(k){k=String(k);return m.has(k)?m.get(k):null;},setItem:function(k,v){m.set(String(k),String(v));},removeItem:function(k){m.delete(String(k));},clear:function(){m.clear();},key:function(i){var k=Array.from(m.keys());return i<k.length?k[i]:null;},get length(){return m.size;}};}
+  var local=makeStore(),session=makeStore();
+  try{Object.defineProperty(window,'localStorage',{configurable:true,get:function(){return local;}});}catch(e){}
+  try{Object.defineProperty(window,'sessionStorage',{configurable:true,get:function(){return session;}});}catch(e){}
+  // ---- Wallpaper Engine runtime API (audio + properties) ----
+  var audioListeners=[];
+  var BINS=128;
+  var spectrum=new Array(BINS).fill(0);
+  var realAudio=false;
+  window.wallpaperRegisterAudioListener=function(cb){
+    if(typeof cb!=='function') return;
+    audioListeners.push(cb);
+    try{parent.postMessage({__lg:'frame',kind:'audio',text:'listener registered'},'*');}catch(e){}
+  };
+  window.wallpaperRegisterMediaPlaybackListener=function(cb){ if(typeof cb==='function') callbackSafe(cb,{state:0}); };
+  function callbackSafe(cb,value){ try{cb(value);}catch(e){} }
+  window.wallpaperRegisterMediaThumbnailListener=function(){};
+  window.wallpaperRegisterMediaStatusListener=function(){};
+  window.wallpaperRegisterMediaPropertiesListener=function(){};
+  window.wallpaperRequestRandomFileForProperty=function(){return null;};
+  var propDefaults=(window.__lgPropDefaults&&typeof window.__lgPropDefaults==='object')?window.__lgPropDefaults:{};
+  var propOverrides={};
+  function propMap(){var out={};for(var k in propDefaults)out[k]={value:propDefaults[k]};for(var o in propOverrides)out[o]={value:propOverrides[o]};return out;}
+  window.wallpaperPropertyListener=window.wallpaperPropertyListener||{applyUserProperties:function(){},applyGeneralProperties:function(){},setPaused:function(){}};
+  var stub=window.wallpaperPropertyListener;
+  var stubApply=stub&&stub.applyUserProperties;
+  if(typeof stubApply==='function') stubApply.__lgStub=true;
+  function applyProps(){
+    var listener=window.wallpaperPropertyListener;
+    if(!listener||typeof listener.applyUserProperties!=='function') return false;
+    if(listener.applyUserProperties.__lgStub===true) return false;
+    try{listener.applyUserProperties(propMap());return true;}catch(e){return false;}
+  }
+  function retryProps(tries){ if(applyProps()||tries<=0) return; setTimeout(function(){retryProps(tries-1);},120); }
+  var lastDispatch=0;
+  function dispatch(){
+    var now=(window.performance&&performance.now())||0;
+    if(now-lastDispatch<4) return;
+    lastDispatch=now;
+    for(var i=0;i<audioListeners.length;i+=1){ try{audioListeners[i](spectrum);}catch(e){} }
+  }
+  window.addEventListener('message',function(event){
+    var data=event&&event.data;
+    if(!data) return;
+    if(data.__lg==='props'){
+      propOverrides=(data.props&&typeof data.props==='object')?data.props:{};
+      if(!applyProps()) retryProps(8);
+      return;
+    }
+    if(data.__lg==='audio'&&Array.isArray(data.bins)&&data.bins.length){
+      spectrum=data.bins.slice(0,BINS).map(function(v){return Math.max(0,Math.min(1,Number(v)||0));});
+      while(spectrum.length<BINS) spectrum.push(0);
+      realAudio=true;
+      dispatch();
+    }
+  });
+  var startedAt=(window.performance&&performance.now())||0;
+  function synth(){
+    var t=(((window.performance&&performance.now())||0)-startedAt)/1000;
+    for(var i=0;i<BINS;i+=1){
+      var band=i/BINS;
+      var decay=Math.pow(1-band,1.4);
+      var wave=0.5+0.5*Math.sin(t*1.9-i*0.19);
+      var breathe=0.6+0.4*Math.sin(t*0.7);
+      spectrum[i]=Math.max(0,Math.min(1,decay*wave*breathe));
+    }
+  }
+  setInterval(function(){ if(!audioListeners.length||realAudio) return; synth(); dispatch(); },16);
+  setTimeout(function(){ retryProps(12); },0);
+  window.addEventListener('load',function(){ setTimeout(function(){ retryProps(4); },60); });
+  function reportSurface(){
+    try{
+      var c=getComputedStyle(document.body).backgroundColor;
+      if(c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)') parent.postMessage({__lg:'frame',kind:'surface',text:c},'*');
+    }catch(e){}
+  }
+  setTimeout(reportSurface,400);
+  window.addEventListener('load',function(){ setTimeout(reportSurface,200); });
+  window.__lgSandbox={storage:'memory',origin:location.origin};
 })();<\/script>`;
 
-function injectShim(html) {
-  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, SHIM + "</head>");
-  return SHIM + html;
+function injectShim(html, defaults) {
+  const seed = defaults && Object.keys(defaults).length
+    ? `<script>window.__lgPropDefaults=${JSON.stringify(defaults).replace(/</g, "\u003c")};<\/script>`
+    : "";
+  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, seed + SHIM + "</head>");
+  return seed + SHIM + html;
 }
 
 function jsonResponse(body, status = 200) {
@@ -132,7 +205,16 @@ async function handleLocal(url) {
     if (!stored || !stored.blob) return new Response("not found", { status: 404 });
     const type = stored.type || mimeFor(rel);
     if (/^text\/html/i.test(type)) {
-      const html = injectShim(await stored.blob.text());
+      let defaults = {};
+      try {
+        const upload = await idbGet("uploads", id);
+        if (upload && Array.isArray(upload.webProps)) {
+          for (const prop of upload.webProps) {
+            if (prop && prop.type !== "text") defaults[prop.key] = prop.value;
+          }
+        }
+      } catch (error) {}
+      const html = injectShim(await stored.blob.text(), defaults);
       return new Response(html, {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-we-local": "1" }

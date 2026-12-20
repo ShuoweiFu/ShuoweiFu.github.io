@@ -15,6 +15,23 @@ const DB_VERSION = 1
 
 export type UploadKind = "video" | "web" | "scene"
 
+export interface WebPropOption {
+  label: string
+  value: unknown
+}
+
+export interface WebProp {
+  key: string
+  type: "bool" | "slider" | "combo" | "color" | "text"
+  text: string
+  order: number
+  min?: number
+  max?: number
+  step?: number
+  value: unknown
+  options?: WebPropOption[]
+}
+
 export interface LocalUpload {
   id: string
   kind: UploadKind
@@ -23,6 +40,66 @@ export interface LocalUpload {
   createdAt: number
   files: number
   sceneTitle?: string
+  /** Web wallpaper package.json property schema, when the folder ships project.json. */
+  webProps?: WebProp[]
+}
+
+/**
+ * Parse a Wallpaper Engine project.json into the property schema used by the
+ * host route /web/props (same rules as DSH-Wallpaper-Engine host/web-frame.js).
+ */
+export function parseWebProperties(raw: string): WebProp[] {
+  try {
+    const project = JSON.parse(raw) as { general?: { properties?: Record<string, unknown> }; properties?: Record<string, unknown>; title?: string }
+    const source = (project?.general?.properties || project?.properties || {}) as Record<string, Record<string, unknown>>
+    const props: WebProp[] = []
+    for (const propKey of Object.keys(source)) {
+      const meta = source[propKey]
+      if (!meta || typeof meta !== "object") continue
+      const type = String((meta as { type?: unknown }).type ?? "").toLowerCase()
+      if (type === "text" && !String((meta as { text?: unknown }).text ?? "").trim()) continue
+      const entry: WebProp = {
+        key: String(propKey),
+        type: "text",
+        text: String((meta as { text?: unknown }).text ?? propKey),
+        order: Number((meta as { order?: unknown }).order ?? (meta as { index?: unknown }).index ?? 0),
+        value: null,
+      }
+      if (type === "slider") {
+        entry.type = "slider"
+        entry.min = Number((meta as { min?: unknown }).min ?? 0)
+        entry.max = Number((meta as { max?: unknown }).max ?? 1)
+        entry.step = Number((meta as { step?: unknown }).step ?? 0.01) || 0.01
+        const value = Number((meta as { value?: unknown }).value ?? entry.min)
+        entry.value = Number.isFinite(value) ? value : entry.min
+      } else if (type === "bool") {
+        entry.type = "bool"
+        entry.value = (meta as { value?: unknown }).value === true
+      } else if (type === "combo") {
+        entry.type = "combo"
+        entry.value = (meta as { value?: unknown }).value ?? null
+        const options = (meta as { options?: unknown }).options
+        entry.options = Array.isArray(options)
+          ? options
+              .filter((option) => option && typeof option === "object" && (option as { value?: unknown }).value !== undefined)
+              .map((option) => ({ label: String((option as { label?: unknown }).label ?? (option as { value?: unknown }).value), value: (option as { value?: unknown }).value }))
+          : []
+      } else if (type === "color") {
+        entry.type = "color"
+        entry.value = String((meta as { value?: unknown }).value ?? "1 1 1")
+      } else if (type === "text") {
+        entry.type = "text"
+        entry.value = null
+      } else {
+        continue
+      }
+      props.push(entry)
+    }
+    props.sort((left, right) => left.order - right.order || left.key.localeCompare(right.key))
+    return props
+  } catch {
+    return []
+  }
 }
 
 export interface PackageEntry {
