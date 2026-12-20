@@ -10,7 +10,7 @@ function collectErrors(page: Page): string[] {
   const localHostNoise = (text: string, url = "") =>
     /127\.0\.0\.1:\d+\/wallpaper-engine\/capture/.test(text) ||
     /127\.0\.0\.1:\d+\/wallpaper-engine\/capture/.test(url) ||
-    /\/nope-host\/capture\/(state|frame\.jpg)/.test(url)
+    /\/(nope|old)-host\/capture\/(state|frame\.jpg)/.test(url)
   page.on("console", (msg) => {
     if (msg.type() !== "error") return
     const text = msg.text()
@@ -278,6 +278,8 @@ test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回
         frames: 3,
         width: 16,
         height: 10,
+        target: "foreground",
+        targetRequested: "foreground",
       }),
     }),
   )
@@ -286,6 +288,13 @@ test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回
     return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
   })
   await page.route("**/nope-host/**", (route) => route.fulfill({ status: 404, body: "no host" }))
+  await page.route("**/old-host/capture/state*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, platform: "win32", streamOk: true, live: true, available: true }),
+    }),
+  )
 
   await page.goto("/#/demo")
   await expect(page.getByTestId("pg-desktop-panel")).toBeVisible()
@@ -309,6 +318,12 @@ test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回
   await expect(guide).toContainText("npm run host")
   await expect(guide).toContainText("target=foreground")
   await expect(page.getByTestId("pg-wallpaper")).toContainText("极光")
+
+  // first WGC host build (no target interface) is rejected with update instructions
+  await page.getByTestId("pg-desktop-retry").click()
+  await page.getByTestId("pg-host-url").fill("/old-host")
+  await expect(page.getByTestId("pg-desktop-fallback")).toContainText("宿主版本过旧", { timeout: 15_000 })
+  await expect(page.getByTestId("pg-desktop-fallback")).toContainText("git pull")
 
   await page.waitForTimeout(400)
   expect(errors).toEqual([])

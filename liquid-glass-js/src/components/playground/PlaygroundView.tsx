@@ -162,6 +162,9 @@ function describeHostError(raw: string): string {
   if (/HTTP 404/.test(raw)) {
     return "宿主有响应，但版本太旧、没有 /capture 路由；请更新 DSH-Wallpaper-Engine 后重启 npm run host。"
   }
+  if (/target|过旧|旧版/i.test(raw)) {
+    return "宿主版本过旧，没有 target 目标窗口接口，只能投桌面、无法合成其他窗口；请在 DSH-Wallpaper-Engine 目录 git pull 更新后重启 npm run host。"
+  }
   if (/仅支持 Windows|Windows-only/i.test(raw)) {
     return "WGC 实时桌面只支持 Windows 10 1903 及以上系统。"
   }
@@ -224,7 +227,9 @@ function HostGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
         </p>
         <p>
           连不上时：<code className="font-mono">Failed to fetch</code> = 宿主没启动、端口不对或浏览器拦截了本地网络；
-          <code className="font-mono">/capture/state HTTP 404</code> = 宿主还是旧版（没有 <code className="font-mono">/capture</code>），更新后重启即可。连不上会自动回退到自绘壁纸 / 上传图片，不影响其他功能。
+          <code className="font-mono">/capture/state HTTP 404</code> = 宿主还是旧版（没有 <code className="font-mono">/capture</code>）；
+          如果页面提示「宿主版本过旧 / 没有 target 接口」，说明 8787 上跑的还是旧进程，<code className="font-mono">git pull</code> 后把原来的{" "}
+          <code className="font-mono">npm run host</code> 停掉再重启即可。连不上会自动回退到自绘壁纸 / 上传图片，不影响其他功能。
         </p>
       </div>
     </details>
@@ -446,7 +451,14 @@ export function PlaygroundView() {
       setWallpaper((current) => (current === "desktop" ? "aurora" : current))
     }
     const run = async () => {
-      let state: { streamOk?: boolean; streamError?: string; platform?: string; error?: string } | null = null
+      let state: {
+        streamOk?: boolean
+        streamError?: string
+        platform?: string
+        error?: string
+        target?: string
+        targetRequested?: string
+      } | null = null
       let lastError = ""
       for (let attempt = 0; attempt < 2 && !cancelled; attempt += 1) {
         try {
@@ -458,6 +470,8 @@ export function PlaygroundView() {
           state = await response.json()
           if (state?.streamOk === false) throw new Error(state.streamError || state.error || "WGC stream failed")
           if (state?.platform && state.platform !== "win32") throw new Error("WGC 仅支持 Windows")
+          // Older hosts (first WGC build) ignore ?target= and only capture the desktop.
+          if (state?.target !== "foreground") throw new Error("宿主版本过旧：没有 /capture target 接口")
           lastError = ""
           break
         } catch (error) {
