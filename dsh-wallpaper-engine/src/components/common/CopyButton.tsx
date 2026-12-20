@@ -12,8 +12,10 @@ export function CopyButton({
   variant = "ghost",
   size = "sm",
   showLabel = true,
+  ariaLabel,
 }: {
   text: string
+  ariaLabel?: string
   label?: string
   copyKey?: string
   message?: string
@@ -25,7 +27,13 @@ export function CopyButton({
   const { copy, copiedKey } = useCopy()
   const key = copyKey ?? text
   const copied = copiedKey === key
-  const accessibleLabel = label ? `${label}：${copied ? "已复制" : "复制"}` : copied ? "已复制" : "复制"
+  const accessibleLabel = ariaLabel
+    ? `${ariaLabel}${copied ? "（已复制）" : ""}`
+    : label
+      ? `${label}：${copied ? "已复制" : "复制"}`
+      : copied
+        ? "已复制"
+        : "复制"
 
   return (
     <Button

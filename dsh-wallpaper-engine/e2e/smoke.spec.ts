@@ -379,8 +379,16 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
     await route.fulfill({ status: 404, headers: cors, body: "not found" })
   })
 
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
   await page.goto("/#/demo")
   await expect(page.getByTestId("pg-bridge-url")).toHaveValue("http://127.0.0.1:8787/wallpaper-engine")
+
+  // one-click copy for `npm run host` (and the master-folder alias)
+  await page.getByTestId("pg-copy-host").getByRole("button").click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("npm run host")
+  await page.getByTestId("pg-copy-wallpaper-host").getByRole("button").click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("npm run wallpaper:host")
+
   await page.getByTestId("pg-bridge-connect").click()
   await expect(page.getByTestId("pg-bridge-status")).toContainText("已连接")
   await expect(page.getByTestId("pg-bridge-status")).toContainText("4 项")

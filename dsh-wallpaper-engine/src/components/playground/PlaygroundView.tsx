@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { CodeBlock } from "@/components/common/CodeBlock"
+import { CopyButton } from "@/components/common/CopyButton"
 import { Segmented } from "@/components/common/Segmented"
 import { paintWallpaper, type WallpaperId } from "./wallpapers"
 import {
@@ -1622,7 +1623,19 @@ export function PlaygroundView() {
               </li>
               <li>
                 在这个文件夹里打开终端（PowerShell / CMD），运行{" "}
-                <code className="rounded bg-background px-1 py-0.5 font-mono text-[11px] text-foreground">npm run host</code>，看到{" "}
+                <span className="inline-flex flex-wrap items-center gap-1.5 align-middle" data-testid="pg-copy-host">
+                  <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground">npm run host</code>
+                  <CopyButton
+                    text="npm run host"
+                    ariaLabel="复制 npm run host 命令"
+                    copyKey="bridge-npm-host"
+                    message="已复制：npm run host"
+                    size="xs"
+                    variant="secondary"
+                    label="复制"
+                  />
+                </span>
+                ，看到{" "}
                 <code className="rounded bg-background px-1 py-0.5 font-mono text-[11px] text-foreground">
                   host on http://127.0.0.1:8787/wallpaper-engine
                 </code>{" "}
@@ -1639,20 +1652,48 @@ export function PlaygroundView() {
             <code className="font-mono text-[11px]">http://127.0.0.1:8787</code> 跟它说话。连接后看到的壁纸库、预览图、视频和场景都来自你电脑上真实的
             Wallpaper Engine。
           </p>
+          <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+            如果你在 <b className="text-foreground">DSH-Theme-Engine 总目录</b>里（已经加过快捷脚本），也可以直接运行：
+            <span className="inline-flex items-center gap-1.5" data-testid="pg-copy-wallpaper-host">
+              <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground">npm run wallpaper:host</code>
+              <CopyButton
+                text="npm run wallpaper:host"
+                ariaLabel="复制 npm run wallpaper:host 命令"
+                copyKey="bridge-wallpaper-host"
+                message="已复制：npm run wallpaper:host"
+                size="xs"
+                variant="secondary"
+                label="复制"
+              />
+            </span>
+          </p>
           <details className="rounded-lg border border-border bg-background/60 px-3 py-2 text-[11.5px]">
-            <summary className="cursor-pointer font-medium text-foreground select-none">第一次用？点这里复制命令</summary>
-            <div className="mt-2 flex flex-col gap-1.5">
-              <pre className="overflow-x-auto rounded-md border border-white/10 bg-code px-3 py-2 font-mono text-[11px] leading-relaxed text-code-foreground">
-{`git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
+            <summary className="cursor-pointer font-medium text-foreground select-none">第一次用？点这里展开命令（均带复制按钮）</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              <CodeBlock
+                code={`git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
 cd DSH-Wallpaper-Engine
 npm run host`}
-              </pre>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                如果 git 报 <code className="font-mono">SSL certificate</code> 错误，把第一行换成：
-                <code className="mt-1 block rounded bg-secondary/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
+                title="PowerShell · 首次使用"
+                copyKey="bridge-quickstart"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span>
+                  如果 git 报 <code className="font-mono">SSL certificate</code> 错误，把第一行换成：
+                </span>
+                <code className="rounded bg-secondary/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
                   git -c http.sslVerify=false clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git
                 </code>
-              </p>
+                <CopyButton
+                  text="git -c http.sslVerify=false clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git"
+                  ariaLabel="复制带 SSL 绕过参数的 git clone 命令"
+                  copyKey="bridge-clone-ssl"
+                  message="已复制 clone 命令"
+                  size="xs"
+                  variant="secondary"
+                  label="复制"
+                />
+              </div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 想先确认助手真的在跑：新标签页打开{" "}
                 <a
