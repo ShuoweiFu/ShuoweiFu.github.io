@@ -9,7 +9,7 @@
 | 路由 | 页面 | 内容 |
 | --- | --- | --- |
 | `#/` | 首页 | 定位、要解决的问题、8 项核心能力、三段接入代码、三步上手、运行环境 |
-| `#/demo` | 交互演示 | 全网页固定液态玻璃画布背景 + 自适应墨色 glassTokens 驱动整页玻璃/文字变量；真实 liquid-glass-js 渲染器。背景默认连接本机 `DSH-Wallpaper-Engine` 宿主（`npm run host`）读取 WGC 实时桌面帧（`/capture/state` + `/capture/frame.jpg`，和 DSH 插件同一套 `lg-capture.exe`，透出窗口下层内容），失败时自动回退 4 套自绘壁纸 / 上传图片；全部外观参数、8 种超分、2×2/4×4 SSAA（互斥）、WebGL2/WebGPU、导出状态 JSON 与实时读数；开发者模式额外显示管线阶段条、守卫日志、state JSON 与着色器源码 |
+| `#/demo` | 交互演示 | 全网页固定液态玻璃画布背景 + 自适应墨色 glassTokens 驱动整页玻璃/文字变量；真实 liquid-glass-js 渲染器。背景默认连接本机 `DSH-Wallpaper-Engine` 宿主（`npm run host`）读取 WGC 实时帧（`/capture/state?target=foreground` + `/capture/frame.jpg`，和 DSH 插件同一套 `lg-capture.exe`，合成桌面 + 当前浏览器窗口下方所有其他窗口），失败时显示原因与面向所有访问者的 3 步开启说明，并自动回退 4 套自绘壁纸 / 上传图片；全部外观参数、8 种超分、2×2/4×4 SSAA（互斥）、WebGL2/WebGPU、导出状态 JSON 与实时读数；开发者模式额外显示管线阶段条、守卫日志、state JSON 与着色器源码 |
 | `#/features` | 特性与管线 | 可点击的渲染管线图、可筛选特性矩阵（用户/开发者列）、超分与 SSAA 表、参数表、硬件档位与五层守卫、双后端对比 |
 | `#/lab` | 原理实验 | EXP.01 自适应墨色、EXP.02 折射与霜密度、EXP.03 帧管线与性能守卫、EXP.04 FSR1 原理（CPU 近似）、EXP.05 **真实** `createUpscaler()` 超分与 SSAA 对比；另有后端对比与小测验 |
 | `#/docs` | 技术文档 | 快速开始、配置与使用、渲染管线、超分与 SSAA、自适应墨色、性能与档位、双后端、API 速查、开发者附录、FAQ |
@@ -48,4 +48,4 @@ npm run build-storybook:liquid-glass
 
 - `#/demo` 与实验 EXP.05 运行的是 `src/vendor/liquid-glass/` 中的真实 `liquid-glass-js` 源码（WebGL2/WebGPU 渲染器、`createUpscaler()`）。
 - EXP.01–04 为前端模拟或教学近似，页面内均标注了「Simulated / 模拟」及对应公式与源码路径。
-- 背景默认来自本机桌面：在本机运行 DSH-Wallpaper-Engine（需包含 `/capture` 路由与 `bin/lg-capture.exe` 的版本）的 `npm run host`，然后在演示页允许浏览器访问本地网络（首次会提示）。宿主关闭或失败时自动回退到自绘壁纸（极光 / 深海 / 纸墨 / 霓虹夜，Canvas2D 自绘，不引用外链图片）或上传图片。
+- 背景默认来自本机桌面：在 Windows 10 1903+ 上用 Node.js 20+ 执行 `git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine && cd DSH-Wallpaper-Engine && npm run host`（零依赖，无需 `npm install`；已有仓库先 `git pull` 到包含 `/capture` 与 `target` 接口的新版），然后在演示页点重试并允许浏览器访问本地网络（首次会提示）。宿主通过 WGC 合成桌面与当前前台窗口（浏览器）下方的其他窗口；`target` 参数还支持 `auto` / `dsh` / `title:...` / `class:...` / `hwnd:...`。宿主关闭或失败时自动回退到自绘壁纸（极光 / 深海 / 纸墨 / 霓虹夜，Canvas2D 自绘，不引用外链图片）或上传图片。

@@ -155,6 +155,82 @@ function ControlGroup({
   )
 }
 
+function describeHostError(raw: string): string {
+  if (/Failed to fetch|NetworkError|Load failed|ERR_/i.test(raw)) {
+    return "浏览器连不到本机宿主（127.0.0.1:8787）：宿主没有启动、端口不对，或者浏览器拦截了本地网络访问。"
+  }
+  if (/HTTP 404/.test(raw)) {
+    return "宿主有响应，但版本太旧、没有 /capture 路由；请更新 DSH-Wallpaper-Engine 后重启 npm run host。"
+  }
+  if (/仅支持 Windows|Windows-only/i.test(raw)) {
+    return "WGC 实时桌面只支持 Windows 10 1903 及以上系统。"
+  }
+  if (/stream|WGC|target/i.test(raw)) {
+    return "WGC 捕获流启动失败；确认宿主运行在当前桌面会话，且系统为 Windows 10 1903+。"
+  }
+  return ""
+}
+
+/** Self-contained WGC setup instructions for every visitor (not just the author). */
+function HostGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const commands = [
+    { label: "1）下载宿主仓库", cmd: "git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine", key: "lgjs-host-clone" },
+    { label: "2）启动宿主（保持这个终端窗口开着）", cmd: "cd DSH-Wallpaper-Engine && npm run host", key: "lgjs-host-run" },
+  ]
+  return (
+    <details
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      data-testid="pg-host-guide"
+      className="w-full rounded-md border border-border/70 bg-background/40 p-2 text-[10.5px] leading-relaxed text-muted-foreground"
+    >
+      <summary className="cursor-pointer list-inside font-medium text-foreground/85 select-none">
+        怎么开启 WGC 桌面背景？（给所有访问者：Windows 3 步）
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        <p>
+          WGC 实时桌面是在<b>你自己的电脑上</b>捕获的，需要 Windows 10 1903+ 和 Node.js 20+。宿主{" "}
+          <code className="font-mono">DSH-Wallpaper-Engine</code> 零依赖，不需要 <code className="font-mono">npm install</code>。
+        </p>
+        {commands.map(({ label, cmd, key }) => (
+          <div key={key} className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium text-foreground/80">{label}</span>
+            <div className="flex items-start gap-1.5">
+              <code className="min-w-0 flex-1 rounded bg-background/70 px-1.5 py-1 font-mono text-[10px] break-all text-foreground">
+                {cmd}
+              </code>
+              <CopyButton text={cmd} variant="outline" size="xs" copyKey={key} label={`复制：${cmd}`} />
+            </div>
+          </div>
+        ))}
+        <p>
+          已经下载过的话，在 <code className="font-mono">DSH-Wallpaper-Engine</code> 目录执行{" "}
+          <code className="font-mono">git pull</code> 更新到包含 <code className="font-mono">/capture</code> 路由的新版再重启{" "}
+          <code className="font-mono">npm run host</code>（证书报错可改用{" "}
+          <code className="font-mono">git -c http.sslVerify=false pull</code>）。终端出现{" "}
+          <code className="font-mono">host on http://127.0.0.1:8787/wallpaper-engine</code> 就是启动成功，<b>窗口不要关</b>。
+        </p>
+        <p>
+          然后回到本页点「重新连接」或「重试 WGC 桌面」。浏览器第一次会问是否允许访问本地网络，必须点<b>允许</b>；地址不对可在输入框里改（默认{" "}
+          <code className="font-mono">http://127.0.0.1:8787/wallpaper-engine</code>）。
+        </p>
+        <p>
+          宿主用 WGC 捕获桌面，并把位于<b>当前前台窗口下方的其他窗口</b>一起合成透出，所以在浏览器里看到的是「桌面 + 浏览器后面的窗口」。接口支持{" "}
+          <code className="font-mono">target=foreground</code>（默认）、<code className="font-mono">dsh</code>、
+          <code className="font-mono">title:标题</code>、<code className="font-mono">class:类名</code>、
+          <code className="font-mono">hwnd:0x...</code>，例如{" "}
+          <code className="font-mono break-all">/capture/state?behind=1&amp;target=foreground</code>。
+        </p>
+        <p>
+          连不上时：<code className="font-mono">Failed to fetch</code> = 宿主没启动、端口不对或浏览器拦截了本地网络；
+          <code className="font-mono">/capture/state HTTP 404</code> = 宿主还是旧版（没有 <code className="font-mono">/capture</code>），更新后重启即可。连不上会自动回退到自绘壁纸 / 上传图片，不影响其他功能。
+        </p>
+      </div>
+    </details>
+  )
+}
+
 export function PlaygroundView() {
   const { isDev } = useMode()
   const [hw] = useState(() => probeHardware())
@@ -355,7 +431,11 @@ export function PlaygroundView() {
     desktopAbortRef.current = abort
     const base = (hostUrl.trim() || DEFAULT_HOST_URL).replace(/\/+$/, "")
     const relay = document.createElement("canvas")
-    setDesktop({ status: "connecting", detail: "正在连接本机宿主并启动 WGC 捕获…", size: "" })
+    setDesktop({
+      status: "connecting",
+      detail: "正在连接本机宿主并启动 WGC 捕获…（需要在你自己的电脑上运行新版 DSH-Wallpaper-Engine：npm run host）",
+      size: "",
+    })
     pushLog("info", `WGC: 请求 ${base}/capture/state`)
     let attached = false
     let failures = 0
@@ -370,7 +450,7 @@ export function PlaygroundView() {
       let lastError = ""
       for (let attempt = 0; attempt < 2 && !cancelled; attempt += 1) {
         try {
-          const response = await fetch(`${base}/capture/state?behind=1`, {
+          const response = await fetch(`${base}/capture/state?behind=1&target=foreground`, {
             cache: "no-store",
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]),
           })
@@ -388,8 +468,9 @@ export function PlaygroundView() {
       }
       if (cancelled) return
       if (!state || lastError) {
+        const hint = describeHostError(lastError)
         fallbackToAurora(
-          `未连上 WGC 宿主（${lastError.slice(0, 100)}）；已回退自绘壁纸。请先运行新版宿主 npm run host。`,
+          `未连上 WGC 宿主（${lastError.slice(0, 120)}）。${hint ? `${hint} ` : ""}已自动回退到自绘壁纸（极光），按下面步骤开启后可以重试。`,
           `WGC 桌面背景不可用：${lastError}；回退到自绘壁纸`,
         )
         return
@@ -397,7 +478,7 @@ export function PlaygroundView() {
       while (!cancelled) {
         const started = performance.now()
         try {
-          const response = await fetch(`${base}/capture/frame.jpg?behind=1&t=${Date.now()}`, {
+          const response = await fetch(`${base}/capture/frame.jpg?behind=1&target=foreground&t=${Date.now()}`, {
             cache: "no-store",
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]),
           })
@@ -423,10 +504,18 @@ export function PlaygroundView() {
             const ok = await renderer.setWallpaperCanvas?.(relay)
             if (!ok) throw new Error("liquid-glass 无法接管桌面帧纹理")
             attached = true
-            setDesktop({ status: "live", detail: "WGC 实时透出窗口下层内容（和 DSH 插件同一套捕获器）", size: frameSize })
+            setDesktop({
+              status: "live",
+              detail: "WGC 实时透出窗口下层内容（桌面 + 位于当前窗口下方的其他窗口，和 DSH 插件同一套捕获器）",
+              size: frameSize,
+            })
             pushLog("info", `WGC desktop frame ${frameSize} → liquid-glass live texture`)
           } else if (failures > 0) {
-            setDesktop({ status: "live", detail: "WGC 实时透出窗口下层内容（和 DSH 插件同一套捕获器）", size: frameSize })
+            setDesktop({
+              status: "live",
+              detail: "WGC 实时透出窗口下层内容（桌面 + 位于当前窗口下方的其他窗口，和 DSH 插件同一套捕获器）",
+              size: frameSize,
+            })
           }
           failures = 0
         } catch (error) {
@@ -434,7 +523,11 @@ export function PlaygroundView() {
           failures += 1
           if (failures >= 3) {
             const detail = String((error as Error)?.message ?? error)
-            fallbackToAurora(`WGC 帧中断（${detail.slice(0, 100)}）；已回退自绘壁纸。`, `WGC 连续取帧失败：${detail}；回退到自绘壁纸`)
+            const hint = describeHostError(detail)
+            fallbackToAurora(
+              `WGC 取帧中断（${detail.slice(0, 120)}）。${hint ? `${hint} ` : ""}已自动回退到自绘壁纸（极光），可以点「重试 WGC 桌面」。`,
+              `WGC 连续取帧失败：${detail}；回退到自绘壁纸`,
+            )
             return
           }
         }
@@ -881,30 +974,54 @@ export function PlaygroundView() {
                   重新连接
                 </Button>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                本机运行 DSH-Wallpaper-Engine：
-                <code className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">npm run host</code>
-                <CopyButton text="npm run host" variant="outline" size="xs" copyKey="lgjs-copy-host" label="复制 npm run host" />
-                <span>· 首次连接请在浏览器弹窗里允许访问本地网络</span>
-              </div>
+              <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                这张背景来自<b>你自己的电脑</b>：需要在本机运行新版 <code className="font-mono">DSH-Wallpaper-Engine</code> 宿主，浏览器第一次询问时要点「允许访问本地网络」。
+              </p>
+              <HostGuide />
             </div>
           ) : desktop.status === "error" ? (
             <div
               data-testid="pg-desktop-fallback"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-[11px] leading-relaxed text-muted-foreground"
+              className="flex w-full flex-col gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-[11px] leading-relaxed text-muted-foreground"
             >
-              <span>{desktop.detail}</span>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setDesktopRetryTick((tick) => tick + 1)
-                  setWallpaper("desktop")
-                }}
-              >
-                重试 WGC 桌面
-              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-foreground/85">未连上本机 WGC 宿主，已自动回退到自绘壁纸</span>
+                <Badge variant="outline" data-testid="pg-desktop-fallback-badge">
+                  已回退
+                </Badge>
+              </div>
+              <p data-testid="pg-desktop-fallback-reason">{desktop.detail}</p>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="url"
+                  value={hostUrl}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setHostUrl(next)
+                    try {
+                      window.localStorage.setItem(HOST_URL_KEY, next)
+                    } catch {
+                      /* storage may be blocked */
+                    }
+                  }}
+                  aria-label="本机宿主地址"
+                  data-testid="pg-host-url"
+                  className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 font-mono text-[10.5px] outline-none focus-visible:border-ring"
+                />
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-testid="pg-desktop-retry"
+                  onClick={() => {
+                    setDesktopRetryTick((tick) => tick + 1)
+                    setWallpaper("desktop")
+                  }}
+                >
+                  重试 WGC 桌面
+                </Button>
+              </div>
+              <HostGuide defaultOpen />
             </div>
           ) : null}
           <div className="flex items-center gap-2">

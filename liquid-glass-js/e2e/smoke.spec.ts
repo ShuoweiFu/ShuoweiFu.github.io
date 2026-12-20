@@ -109,12 +109,17 @@ test("交互演示：真实渲染器 canvas 出现，壁纸/滑条/超分与 SSA
       pos: getComputedStyle(document.querySelector('[data-testid="playground-stage"]')!).position,
       bodyBg: getComputedStyle(document.body).backgroundColor,
       fg: getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim(),
+      mainBg: getComputedStyle(document.querySelector("main")!).backgroundColor,
+      mainBlur: getComputedStyle(document.querySelector("main")!).backdropFilter,
     }
   })
   expect(fullPage.pos).toBe("fixed")
   expect(fullPage.w).toBe(fullPage.vw)
   expect(fullPage.h).toBe(fullPage.vh)
   expect(fullPage.bodyBg).toBe("rgba(0, 0, 0, 0)")
+  // no frosted sheet under the UI: main is transparent and has no backdrop blur
+  expect(fullPage.mainBg).toBe("rgba(0, 0, 0, 0)")
+  expect(fullPage.mainBlur).toBe("none")
   expect(fullPage.fg.length).toBeGreaterThan(0)
   await expect(page.getByTestId("pg-fps-chip")).toBeVisible()
   await expect(page.getByTestId("pg-ink-decision")).toContainText("墨")
@@ -296,6 +301,13 @@ test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回
   await page.getByTestId("pg-host-url").fill("/nope-host")
   await expect(page.getByTestId("pg-desktop-fallback")).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId("pg-desktop-fallback")).toContainText("未连上 WGC 宿主")
+  await expect(page.getByTestId("pg-desktop-fallback")).toContainText("已自动回退到自绘壁纸")
+  // public-facing setup guide is expanded by default in the fallback state
+  const guide = page.getByTestId("pg-host-guide")
+  await expect(guide).toBeVisible()
+  await expect(guide).toContainText("git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine")
+  await expect(guide).toContainText("npm run host")
+  await expect(guide).toContainText("target=foreground")
   await expect(page.getByTestId("pg-wallpaper")).toContainText("极光")
 
   await page.waitForTimeout(400)

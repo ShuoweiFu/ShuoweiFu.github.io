@@ -515,7 +515,7 @@ if (!glass) showStaticFallback();`,
         tone: "info",
         title: "页面数据说明",
         text:
-          "本站交互演示运行的是本仓库 vendored 的真实 liquid-glass-js 渲染器（不是 Canvas2D 仿制）。背景默认尝试连接本机 DSH-Wallpaper-Engine 宿主（`npm run host`），用其中的 `bin/lg-capture.exe`（WGC / Windows Graphics Capture，和 DSH 插件同一套捕获器）实时捕获桌面并透出窗口下层内容；宿主未启动或连接失败时自动回退到本站自绘壁纸或上传图片。原理实验中除「超分与 SSAA 对比」使用真实 `createUpscaler()` 外，其余为前端模拟 / 教学近似，读数均在页面内实时计算，不连接任何后端。",
+          "本站交互演示运行的是本仓库 vendored 的真实 liquid-glass-js 渲染器（不是 Canvas2D 仿制）。背景默认尝试连接本机 DSH-Wallpaper-Engine 宿主（Windows 10 1903+ / Node.js 20+，零依赖：`git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine && cd DSH-Wallpaper-Engine && npm run host`），用其中的 `bin/lg-capture.exe`（WGC / Windows Graphics Capture，和 DSH 插件同一套捕获器并扩展了目标窗口接口）实时捕获桌面，并把位于当前前台窗口（浏览器）下方的其他窗口一起合成透出；接口支持 `target=foreground|auto|dsh|title:...|class:...|hwnd:...`。宿主未启动或连接失败时页面会显示原因并自动回退到本站自绘壁纸或上传图片。原理实验中除「超分与 SSAA 对比」使用真实 `createUpscaler()` 外，其余为前端模拟 / 教学近似，读数均在页面内实时计算，不连接任何后端。",
       },
     ],
   },
