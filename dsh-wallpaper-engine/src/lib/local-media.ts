@@ -459,3 +459,87 @@ export function registerLocalServiceWorker(): Promise<ServiceWorkerRegistration 
 export function localVirtualUrl(path: string): string {
   return new URL(`__local/${path.replace(/^\/+/, "")}`, document.baseURI).href
 }
+
+
+/* ───────────────────────── thumbnail helpers ───────────────────────── */
+
+/** Draw a source canvas/video frame into a 480×300 cover thumbnail Blob (JPEG). */
+export function thumbnailFromCanvas(source: HTMLCanvasElement, sw = source.width, sh = source.height): Promise<Blob | null> {
+  try {
+    if (!sw || !sh) return Promise.resolve(null)
+    const canvas = document.createElement("canvas")
+    canvas.width = 480
+    canvas.height = 300
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return Promise.resolve(null)
+    const scale = Math.max(480 / sw, 300 / sh)
+    const dw = sw * scale
+    const dh = sh * scale
+    ctx.drawImage(source, (480 - dw) / 2, (300 - dh) / 2, dw, dh)
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.82))
+  } catch {
+    return Promise.resolve(null)
+  }
+}
+
+/** Grab a frame from a video Blob as a 480×300 thumbnail. */
+export function generateVideoThumbnail(blob: Blob): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob)
+    const video = document.createElement("video")
+    video.muted = true
+    video.playsInline = true
+    video.preload = "auto"
+    let done = false
+    let fallback = 0
+    const finish = (result: Blob | null) => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      window.clearTimeout(fallback)
+      video.removeAttribute("src")
+      try {
+        video.load()
+      } catch {
+        /* ignore */
+      }
+      URL.revokeObjectURL(url)
+      resolve(result)
+    }
+    const timer = window.setTimeout(() => finish(null), 6000)
+    const capture = () => {
+      if (done) return
+      if (!video.videoWidth || !video.videoHeight) {
+        finish(null)
+        return
+      }
+      try {
+        const canvas = document.createElement("canvas")
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        const ctx = canvas.getContext("2d")
+        if (!ctx) {
+          finish(null)
+          return
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        void thumbnailFromCanvas(canvas, canvas.width, canvas.height).then(finish)
+      } catch {
+        finish(null)
+      }
+    }
+    video.onloadeddata = () => {
+      try {
+        const duration = Number.isFinite(video.duration) ? video.duration : 0
+        video.currentTime = duration > 0 ? Math.min(0.2, Math.max(0.01, duration * 0.1)) : 0
+      } catch {
+        capture()
+      }
+      fallback = window.setTimeout(capture, 1200)
+    }
+    video.onseeked = capture
+    video.onerror = () => finish(null)
+    video.src = url
+    video.load()
+  })
+}

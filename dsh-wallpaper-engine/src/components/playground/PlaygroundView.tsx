@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { createPortal } from "react-dom"
 import {
   AudioLines,
   Box,
@@ -34,6 +35,7 @@ import {
   deleteUpload,
   fileKey,
   formatBytes,
+  generateVideoThumbnail,
   getStoredFile,
   listUploads,
   loadWwgl,
@@ -46,10 +48,13 @@ import {
   putStoredFile,
   putUpload,
   registerLocalServiceWorker,
+  thumbnailFromCanvas,
   type LocalUpload,
   type PackageEntry,
   type WebProp,
 } from "@/lib/local-media"
+import { choosePageTheme, usePageGlassTheme } from "@/lib/page-glass"
+import { sampleInkFromCssColor, sampleInkFromSource, sampleInkFromUrl, type PageInkSample } from "@/lib/page-ink"
 import { useMode } from "@/lib/mode"
 import { cn } from "@/lib/utils"
 
@@ -305,10 +310,17 @@ export function PlaygroundView() {
   const [frameLoadedTick, setFrameLoadedTick] = useState(0)
   const [audioState, setAudioState] = useState<"idle" | "requesting" | "live" | "needs-user" | "denied">("idle")
   const [audioDetail, setAudioDetail] = useState("")
+  const [inkSample, setInkSample] = useState<PageInkSample | null>(null)
+  const [inkLock, setInkLock] = useState<"auto" | "dark" | "light">("auto")
+  const [bridgeThumbs, setBridgeThumbs] = useState<Record<string, string>>({})
+  const [localThumbs, setLocalThumbs] = useState<Record<string, string>>({})
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const audioPumpRef = useRef<{ stop: () => void } | null>(null)
+  const bridgeThumbMapRef = useRef<Record<string, string>>({})
+  const bridgeThumbFailedRef = useRef<Set<string>>(new Set())
+  const localThumbMapRef = useRef<Record<string, string>>({})
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const sceneHostRef = useRef<HTMLDivElement | null>(null)
   const playerRef = useRef<{ dispose?: () => void; setPaused?: (value: boolean) => void } | null>(null)
@@ -342,6 +354,18 @@ export function PlaygroundView() {
   useEffect(() => {
     void refreshUploads()
   }, [refreshUploads])
+
+  const saveLocalThumb = useCallback(async (id: string, blob: Blob) => {
+    try {
+      await putStoredFile(id, "thumbnail", blob, "image/jpeg")
+      if (localThumbMapRef.current[id]) return
+      const url = URL.createObjectURL(blob)
+      localThumbMapRef.current[id] = url
+      setLocalThumbs((prev) => ({ ...prev, [id]: url }))
+    } catch {
+      /* thumbnail is optional */
+    }
+  }, [])
 
   /* ───────── thumbnail data URLs from the shared procedural painters ───────── */
   const thumbUrls = useMemo(() => {
@@ -381,7 +405,7 @@ export function PlaygroundView() {
       file: item.file,
       sizeLabel: typeof item.size === "number" ? formatBytes(item.size) : "—",
       tags: item.tags ?? [],
-      thumb: `${bridge.baseUrl}/we/preview?id=${encodeURIComponent(item.id)}`,
+      thumb: undefined,
       dir: item.dir,
       filePath: item.filePath,
     }))
@@ -454,6 +478,173 @@ export function PlaygroundView() {
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
   }, [sourceTab, filter, query, bridge.items, uploads.length])
+
+  /* ───────── wallpaper preview thumbnails ───────── */
+  // Bridge (real WE library) previews: fetched as Blobs via CORS /we/preview so
+  // they also work on HTTPS pages and can be sampled for adaptive ink.
+  useEffect(() => {
+    if (bridge.status !== "connected" || !bridge.baseUrl) return
+    let cancelled = false
+    const targets = visibleEntries.filter(
+      (entry) => entry.source === "bridge" && !bridgeThumbMapRef.current[entry.key] && !bridgeThumbFailedRef.current.has(entry.key),
+    )
+    if (!targets.length) return
+    let index = 0
+    const worker = async () => {
+      while (!cancelled && index < targets.length) {
+        const entry = targets[index]
+        index += 1
+        try {
+          const response = await fetch(`${bridge.baseUrl}/we/preview?id=${encodeURIComponent(entry.id)}`, { cache: "no-store" })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const blob = await response.blob()
+          if (cancelled) return
+          const url = URL.createObjectURL(blob)
+          bridgeThumbMapRef.current[entry.key] = url
+          setBridgeThumbs((prev) => ({ ...prev, [entry.key]: url }))
+        } catch {
+          bridgeThumbFailedRef.current.add(entry.key)
+        }
+      }
+    }
+    void Promise.all([0, 1, 2, 3, 4, 5].map(() => worker()))
+    return () => {
+      cancelled = true
+    }
+  }, [visibleEntries, bridge.status, bridge.baseUrl])
+
+  useEffect(() => {
+    if (bridge.status === "connected") return
+    for (const url of Object.values(bridgeThumbMapRef.current)) URL.revokeObjectURL(url)
+    bridgeThumbMapRef.current = {}
+    bridgeThumbFailedRef.current.clear()
+    setBridgeThumbs({})
+  }, [bridge.status])
+
+  useEffect(
+    () => () => {
+      for (const url of Object.values(bridgeThumbMapRef.current)) URL.revokeObjectURL(url)
+      bridgeThumbMapRef.current = {}
+    },
+    [],
+  )
+
+  // Local upload thumbnails stored in IndexedDB (video frame / scene capture / project preview).
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      for (const upload of uploads) {
+        if (cancelled) return
+        if (localThumbMapRef.current[upload.id]) continue
+        const stored = await getStoredFile(upload.id, "thumbnail")
+        if (stored?.blob && !cancelled) {
+          const url = URL.createObjectURL(stored.blob)
+          localThumbMapRef.current[upload.id] = url
+          setLocalThumbs((prev) => ({ ...prev, [upload.id]: url }))
+        }
+      }
+      for (const id of Object.keys(localThumbMapRef.current)) {
+        if (uploads.some((upload) => upload.id === id)) continue
+        URL.revokeObjectURL(localThumbMapRef.current[id])
+        delete localThumbMapRef.current[id]
+        setLocalThumbs((prev) => {
+          const next = { ...prev }
+          delete next[id]
+          return next
+        })
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [uploads])
+
+  useEffect(
+    () => () => {
+      for (const url of Object.values(localThumbMapRef.current)) URL.revokeObjectURL(url)
+      localThumbMapRef.current = {}
+    },
+    [],
+  )
+
+  const thumbFor = useCallback(
+    (entry: LibEntry | null | undefined): string | undefined => {
+      if (!entry) return undefined
+      if (entry.source === "bridge") return bridgeThumbs[entry.key]
+      if (entry.source === "local") return localThumbs[entry.id]
+      return entry.thumb
+    },
+    [bridgeThumbs, localThumbs],
+  )
+
+  /* ───────── adaptive ink sampling → page glass theme ───────── */
+  // Demo simulated wallpapers: sample the procedural canvas directly.
+  useEffect(() => {
+    if (renderMode !== "sim" || !selected?.wallpaper) return
+    const sample = sampleInkFromSource(paintWallpaper(selected.wallpaper))
+    if (sample) setInkSample(sample)
+  }, [renderMode, selected?.wallpaper, selected?.key])
+
+  // Bridge entries (video / web / scene / app): sample their real /we/preview image.
+  useEffect(() => {
+    if (selected?.source !== "bridge" || renderMode === "scene") return
+    const url = bridgeThumbs[selected.key]
+    if (!url) return
+    let alive = true
+    sampleInkFromUrl(url).then((sample) => {
+      if (alive && sample) setInkSample(sample)
+    })
+    return () => {
+      alive = false
+    }
+  }, [selected?.key, selected?.source, bridgeThumbs, renderMode])
+
+  // Local web / scene previews: sample cached thumbnail if available.
+  useEffect(() => {
+    if (selected?.source !== "local" || renderMode === "video" || renderMode === "scene") return
+    const url = localThumbs[selected.id]
+    if (!url) return
+    let alive = true
+    sampleInkFromUrl(url).then((sample) => {
+      if (alive && sample) setInkSample(sample)
+    })
+    return () => {
+      alive = false
+    }
+  }, [selected?.id, selected?.source, localThumbs, renderMode])
+
+  // Local video: sample frames as the video decodes.
+  useEffect(() => {
+    if (renderMode !== "video" || selected?.source !== "local" || !playing) return
+    const timer = window.setInterval(() => {
+      const video = videoRef.current
+      if (!video || video.readyState < 2) return
+      const sample = sampleInkFromSource(video, video.videoWidth, video.videoHeight)
+      if (sample) setInkSample(sample)
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [renderMode, selected?.source, playing, localVideoUrl])
+
+  // Default sample for entries without a readable picture (e.g. web iframe before surface report).
+  useEffect(() => {
+    if (renderMode === "web" && !thumbFor(selected)) {
+      setInkSample({ lum: 0.25, content: 0.25, busy: 0.05 })
+    }
+  }, [renderMode, selected, thumbFor])
+
+  const activeSample = useMemo<PageInkSample>(() => inkSample ?? { lum: 0.3, content: 0.3, busy: 0.05 }, [inkSample])
+  const pageTheme = useMemo(
+    () => choosePageTheme(activeSample, { tint: 0.55, veil: 0.34, inkLock, target: 7 }),
+    [activeSample, inkLock],
+  )
+  const inkPolarity: "dark" | "light" = pageTheme.ink
+  const glassMode: "light" | "dark" = pageTheme.mode
+  const pageTokens = pageTheme.tokens
+  const inkContrast = pageTheme.contrast
+  usePageGlassTheme(true, pageTokens, glassMode, inkPolarity)
+
+  const selectedThumb = thumbFor(selected)
 
   /* ───────── simulated preview canvas: UV mapping follows uFit / uPan / uFlip ───────── */
   useEffect(() => {
@@ -672,6 +863,20 @@ export function PlaygroundView() {
     setSceneError("")
     setSceneStatus("loading")
     const entry = selected
+    let captureTimer = 0
+    let captureInterval = 0
+    const sampleScene = () => {
+      if (disposed) return
+      const canvasEl = sceneHostRef.current?.querySelector("canvas") as HTMLCanvasElement | null
+      if (!canvasEl || !canvasEl.width || !canvasEl.height) return
+      const sample = sampleInkFromSource(canvasEl)
+      if (sample) setInkSample(sample)
+      if (entry.source === "local" && !localThumbMapRef.current[entry.id]) {
+        void thumbnailFromCanvas(canvasEl).then((blob) => {
+          if (blob && !disposed) void saveLocalThumb(entry.id, blob)
+        })
+      }
+    }
     const run = async () => {
       try {
         let apiBase = ""
@@ -728,6 +933,10 @@ export function PlaygroundView() {
               `WebWallGL ready · ${entry.title} · ${state.width}×${state.height}${unsupported.length ? ` · unsupported ${unsupported.length}` : ""}`,
             )
             for (const note of unsupported.slice(0, 4)) pushLog("warn", `unsupported: ${note}`)
+            if (!captureInterval) {
+              captureTimer = window.setTimeout(sampleScene, 550)
+              captureInterval = window.setInterval(sampleScene, 2500)
+            }
           } else if (state.phase === "error") {
             const message = errorText(state.error)
             setSceneError(message)
@@ -757,6 +966,8 @@ export function PlaygroundView() {
     void run()
     return () => {
       disposed = true
+      if (captureTimer) window.clearTimeout(captureTimer)
+      if (captureInterval) window.clearInterval(captureInterval)
       try {
         playerRef.current?.dispose?.()
       } catch {
@@ -765,7 +976,7 @@ export function PlaygroundView() {
       playerRef.current = null
       sceneHostRef.current?.replaceChildren()
     }
-  }, [renderMode, selected?.key, selected?.source, selected?.id, selected?.title, bridge.baseUrl, pushLog])
+  }, [renderMode, selected?.key, selected?.source, selected?.id, selected?.title, bridge.baseUrl, pushLog, saveLocalThumb])
 
   // Pause / resume the WebWallGL scene with the preview toggle.
   useEffect(() => {
@@ -1005,6 +1216,9 @@ export function PlaygroundView() {
       if (data.kind === "audio") {
         pushLog("info", `网页壁纸请求音频频谱（${data.text || "listener registered"}）`)
         void startWebAudio(false)
+      } else if (data.kind === "surface") {
+        const sample = sampleInkFromCssColor(String(data.text || ""))
+        if (sample) setInkSample(sample)
       }
     }
     window.addEventListener("message", onMessage)
@@ -1135,6 +1349,8 @@ export function PlaygroundView() {
     try {
       const id = makeUploadId()
       await putStoredFile(id, "video", file, mimeForPath(file.name, file.type || "video/mp4"))
+      const thumb = await generateVideoThumbnail(file)
+      if (thumb) await putStoredFile(id, "thumbnail", thumb, "image/jpeg")
       await putUpload({ id, kind: "video", name: file.name, size: file.size, createdAt: Date.now(), files: 1 })
       await refreshUploads()
       selectLocal(id)
@@ -1195,8 +1411,21 @@ export function PlaygroundView() {
         }))
         const projectEntry = withPaths.find((item) => /(^|\/)project\.json$/i.test(item.path))
         if (projectEntry) {
-          const parsed = parseWebProperties(await projectEntry.file.text())
+          const projectText = await projectEntry.file.text()
+          const parsed = parseWebProperties(projectText)
           if (parsed.length) webProps = parsed
+          try {
+            const projectJson = JSON.parse(projectText) as { preview?: unknown }
+            const previewName = typeof projectJson?.preview === "string" ? projectJson.preview.split("\\").join("/").toLowerCase() : ""
+            if (previewName) {
+              const match = withPaths.find((item) => item.path.toLowerCase().endsWith("/" + previewName) || item.path.toLowerCase() === previewName)
+              if (match && (/^image\//i.test(match.file.type || "") || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(match.file.name))) {
+                await putStoredFile(id, "thumbnail", match.file, mimeForPath(match.file.name, match.file.type))
+              }
+            }
+          } catch {
+            /* preview is optional */
+          }
         }
       }
       await putUpload({ id, kind: "web", name, size: total, createdAt: Date.now(), files: count, webProps })
@@ -1869,138 +2098,139 @@ npm run host`}
         </section>
       </div>
 
-      {/* ───────── preview stage ───────── */}
-      <div data-testid="pg-stage" className="overflow-hidden rounded-2xl border border-border bg-[#05070c]">
-        <div className="relative aspect-[16/10] max-h-[460px] w-full overflow-hidden">
+      {/* ───────── full-page wallpaper layer + now-playing bar ───────── */}
+      {createPortal(
+        <div className="we-page-wallpaper" data-testid="pg-page-wallpaper">
           <canvas
             ref={canvasRef}
             data-testid="pg-preview"
-            aria-label={`壁纸预览：${selected?.title ?? ""}（${meta.label}），当前对齐 ${wp.fit}，平移 ${wp.panX}/${wp.panY}`}
+            aria-label={`全网页壁纸：${selected?.title ?? ""}（${meta.label}），当前对齐 ${wp.fit}，平移 ${wp.panX}/${wp.panY}`}
             className={cn("absolute inset-0 block h-full w-full", renderMode === "sim" ? "" : "hidden")}
           />
-          {renderMode === "video" ? (
-            videoSrc ? (
-              <video
-                key={videoSrc}
-                ref={videoRef}
-                data-testid="pg-video"
-                src={videoSrc}
-                poster={selected.source === "bridge" ? selected.thumb : undefined}
-                className="absolute inset-0 h-full w-full bg-black"
-                style={mediaStyle}
-                loop
-                playsInline
-                autoPlay
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-xs text-white/65">
-                正在从本机缓存读取视频…
-              </div>
-            )
-          ) : null}
-          {renderMode === "image" && selected?.thumb ? (
-            <img
-              data-testid="pg-image"
-              src={selected.thumb}
-              alt={`${selected.title} 预览图（仅预览，无法直接应用）`}
+          {renderMode === "video" && videoSrc ? (
+            <video
+              key={videoSrc}
+              ref={videoRef}
+              data-testid="pg-video"
+              src={videoSrc}
+              poster={selectedThumb}
+              crossOrigin={selected.source === "bridge" ? "anonymous" : undefined}
               className="absolute inset-0 h-full w-full bg-black"
               style={mediaStyle}
+              loop
+              playsInline
+              autoPlay
+              onLoadedData={(event) => {
+                const video = event.currentTarget
+                if (video.readyState < 2) return
+                const sample = sampleInkFromSource(video, video.videoWidth, video.videoHeight)
+                if (sample) setInkSample(sample)
+              }}
             />
           ) : null}
-          {renderMode === "web" ? (
-            webSrc ? (
-              <iframe
-                key={webSrc}
-                ref={iframeRef}
-                data-testid="pg-iframe"
-                title={`网页壁纸：${selected.title}`}
-                src={webSrc}
-                onLoad={() => setFrameLoadedTick((tick) => tick + 1)}
-                sandbox={
-                  selected.source === "local"
-                    ? "allow-scripts allow-pointer-lock allow-same-origin"
-                    : "allow-scripts allow-pointer-lock"
-                }
-                className="absolute inset-0 h-full w-full border-0 bg-white"
-                style={{ transform: boxTransform, transformOrigin: "center" }}
-              />
-            ) : sourceError ? (
-              <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">{sourceError}</div>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-xs text-white/65">
-                正在准备网页壁纸沙箱（{selected.source === "local" ? "Service Worker 缓存" : "本机 /web/open 镜像"}）…
-              </div>
-            )
+          {renderMode === "image" && selectedThumb ? (
+            <img
+              data-testid="pg-image"
+              src={selectedThumb}
+              alt={`${selected?.title ?? "壁纸"} 预览图（仅预览，无法直接应用）`}
+              className="absolute inset-0 h-full w-full bg-black"
+              style={mediaStyle}
+              onLoad={(event) => {
+                const img = event.currentTarget
+                const sample = sampleInkFromSource(img, img.naturalWidth, img.naturalHeight)
+                if (sample) setInkSample(sample)
+              }}
+            />
+          ) : null}
+          {renderMode === "web" && webSrc ? (
+            <iframe
+              key={webSrc}
+              ref={iframeRef}
+              data-testid="pg-iframe"
+              title={`网页壁纸：${selected?.title ?? ""}`}
+              src={webSrc}
+              onLoad={() => setFrameLoadedTick((tick) => tick + 1)}
+              sandbox={
+                selected?.source === "local" ? "allow-scripts allow-pointer-lock allow-same-origin" : "allow-scripts allow-pointer-lock"
+              }
+              className="absolute inset-0 h-full w-full border-0 bg-white"
+              style={{ transform: boxTransform, transformOrigin: "center" }}
+            />
           ) : null}
           {renderMode === "scene" ? (
-            <>
-              <div
-                ref={sceneHostRef}
-                data-testid="pg-scene-host"
-                className="absolute inset-0 overflow-hidden"
-                style={{ transform: boxTransform, transformOrigin: "center" }}
-              />
-              {sceneStatus !== "ready" ? (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 p-6 text-center text-xs text-white/85">
-                  {sceneStatus === "error" ? (
-                    <div className="max-w-md rounded-xl border border-amber-400/30 bg-black/60 p-4">
-                      <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-amber-300 uppercase">WEBWALLGL ERROR</div>
-                      <div className="break-words">{sceneError || "场景加载失败"}</div>
-                      <div className="mt-2 text-[11px] text-white/60">
-                        WebWallGL 是精简子集，不支持的图层会跳过；场景脚本不是安全沙箱，也可能缺少所需能力。
-                      </div>
-                    </div>
-                  ) : (
-                    <span>WebWallGL 正在加载场景（{sceneStatus || "loading"}）…</span>
-                  )}
-                </div>
-              ) : null}
-            </>
+            <div
+              ref={sceneHostRef}
+              data-testid="pg-scene-host"
+              className="absolute inset-0 overflow-hidden"
+              style={{ transform: boxTransform, transformOrigin: "center" }}
+            />
           ) : null}
-
-          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/65 to-transparent p-4 sm:p-5">
-            <div className="flex min-w-0 flex-col gap-1.5 text-white">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px]", meta.cls)}>
-                  <TypeIcon className="size-3" aria-hidden="true" /> {meta.label}
-                </span>
-                <span className="rounded-full border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[10px] text-white/75">
-                  {selected?.source === "demo" ? "示例" : selected?.source === "bridge" ? "本机 WE" : "本地缓存"} · {selected?.id}
-                </span>
-                {applied?.key === selected?.key ? (
-                  <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-200" data-testid="pg-current">
-                    当前壁纸
-                  </span>
-                ) : null}
-              </div>
-              <h2 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{selected?.title}</h2>
-              <span className="truncate font-mono text-[10.5px] text-white/65">{modeLabel}</span>
+          {renderMode === "scene" && sceneStatus === "error" ? (
+            <div className="absolute inset-x-4 bottom-4 mx-auto max-w-md rounded-xl border border-amber-400/30 bg-black/70 p-4 text-center text-xs text-white/85">
+              <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-amber-300 uppercase">WEBWALLGL ERROR</div>
+              <div className="break-words">{sceneError || "场景加载失败"}</div>
             </div>
-            <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
-              <button
-                type="button"
-                data-testid="pg-pause"
-                aria-pressed={!playing}
-                onClick={() => setPlaying((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur transition-colors hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
-              >
-                {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-                {playing ? "暂停预览" : "恢复预览"}
-              </button>
-              <span className="rounded-full border border-white/15 bg-black/35 px-2.5 py-1 font-mono text-[9px] tracking-[0.12em] text-white/65 uppercase">
-                {selected?.source === "demo" ? "Simulated preview" : selected?.source === "bridge" ? "Local bridge" : "Local cache"}
+          ) : null}
+        </div>,
+        document.body,
+      )}
+
+      {renderMode === "web" && !webSrc ? (
+        <div className="rounded-xl border border-dashed border-border bg-card/80 px-4 py-3 text-xs text-muted-foreground">
+          {sourceError || `正在准备网页壁纸沙箱（${selected?.source === "local" ? "Service Worker 缓存" : "本机 /web/open 镜像"}）…`}
+        </div>
+      ) : null}
+      {renderMode === "scene" && sceneStatus && sceneStatus !== "ready" && sceneStatus !== "error" ? (
+        <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs text-muted-foreground">
+          WebWallGL 正在加载场景（{sceneStatus}）…
+        </div>
+      ) : null}
+
+      <div data-testid="pg-stage" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px]", meta.cls)}>
+                <TypeIcon className="size-3" aria-hidden="true" /> {meta.label}
+              </span>
+              <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {selected?.source === "demo" ? "示例" : selected?.source === "bridge" ? "本机 WE" : "本地缓存"} · {selected?.id}
+              </span>
+              {applied?.key === selected?.key ? (
+                <span
+                  className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
+                  data-testid="pg-current"
+                >
+                  当前壁纸
+                </span>
+              ) : null}
+              <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 font-mono text-[9.5px] tracking-[0.08em] text-accent-text uppercase">
+                全网页背景 · full page
               </span>
             </div>
+            <h2 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{selected?.title}</h2>
+            <span className="truncate font-mono text-[10.5px] text-muted-foreground">{modeLabel}</span>
           </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-4 font-mono text-[10.5px] text-white/80 sm:p-5">
-            <span data-testid="pg-props-summary">
-              fit={wp.fit} · pan={wp.panX}/{wp.panY} · flip={wp.flipX ? "X" : "-"}/{wp.flipY ? "Y" : "-"} · rate={wp.rate.toFixed(2)}× ·{" "}
-              {wp.muted ? "muted" : `vol=${wp.volume.toFixed(2)}`}
-            </span>
-            <span className="text-white/50">
-              {selected?.file} · {selected?.sizeLabel}
-            </span>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="pg-pause"
+            aria-pressed={!playing}
+            onClick={() => setPlaying((v) => !v)}
+          >
+            {playing ? <Pause /> : <Play />}
+            {playing ? "暂停预览" : "恢复预览"}
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground">
+          <span data-testid="pg-props-summary">
+            fit={wp.fit} · pan={wp.panX}/{wp.panY} · flip={wp.flipX ? "X" : "-"}/{wp.flipY ? "Y" : "-"} · rate={wp.rate.toFixed(2)}× ·{" "}
+            {wp.muted ? "muted" : `vol=${wp.volume.toFixed(2)}`}
+          </span>
+          <span>
+            {selected?.file} · {selected?.sizeLabel}
+          </span>
         </div>
       </div>
 
@@ -2064,6 +2294,7 @@ npm run host`}
               const active = entry.key === selected?.key
               const isCurrent = entry.key === applied?.key
               const ItemIcon = itemMeta.icon
+              const thumbSrc = thumbFor(entry)
               return (
                 <button
                   key={entry.key}
@@ -2083,9 +2314,9 @@ npm run host`}
                     <span className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-secondary via-muted to-secondary text-muted-foreground">
                       <ItemIcon className="size-6 opacity-60" aria-hidden="true" />
                     </span>
-                    {entry.thumb ? (
+                    {thumbSrc ? (
                       <img
-                        src={entry.thumb}
+                        src={thumbSrc}
                         alt=""
                         loading="lazy"
                         decoding="async"
@@ -2172,6 +2403,45 @@ npm run host`}
               </h2>
               <span className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase">PROPERTIES · WP</span>
             </header>
+            <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-secondary/25 p-3" data-testid="pg-ink-panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <span aria-hidden="true" className="size-2 rotate-45 bg-accent" /> 自适应墨色检测 · ink
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground" data-testid="pg-ink-lum">
+                  lum {activeSample.lum.toFixed(2)} · content {activeSample.content.toFixed(2)} · busy {activeSample.busy.toFixed(2)}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-[11px]">
+                <div className="rounded-md border border-border bg-background/40 px-2 py-1.5">
+                  <span className="block font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">墨色</span>
+                  <b data-testid="pg-ink-decision">{inkPolarity === "dark" ? "深色墨" : "浅色墨"}</b>
+                </div>
+                <div className="rounded-md border border-border bg-background/40 px-2 py-1.5">
+                  <span className="block font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">玻璃</span>
+                  <b data-testid="pg-ink-mode">{glassMode === "light" ? "浅色玻璃" : "深色玻璃"}</b>
+                </div>
+                <div className="rounded-md border border-border bg-background/40 px-2 py-1.5">
+                  <span className="block font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">对比度 / 目标</span>
+                  <b data-testid="pg-contrast">{inkContrast.toFixed(1)}:1 / 7:1</b>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10.5px] leading-relaxed text-muted-foreground">
+                  decideInk() + glassTokens() 写入全站 --background / --card / --foreground 等变量，整页文字与玻璃随壁纸变色。
+                </span>
+                <Select value={inkLock} onValueChange={(value) => setInkLock(value as "auto" | "dark" | "light")}>
+                  <SelectTrigger data-testid="pg-ink-lock" aria-label="墨色锁定" className="h-8 w-[132px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">自动检测</SelectItem>
+                    <SelectItem value="dark">锁定深色墨</SelectItem>
+                    <SelectItem value="light">锁定浅色墨</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
             {renderMode === "web" ? (
               <div className="flex flex-col gap-3 rounded-lg border border-border bg-secondary/25 p-3" data-testid="pg-web-runtime">
                 <div className="flex flex-wrap items-start justify-between gap-2">

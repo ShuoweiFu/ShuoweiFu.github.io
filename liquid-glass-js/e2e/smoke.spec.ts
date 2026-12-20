@@ -80,6 +80,26 @@ test("交互演示：真实渲染器 canvas 出现，壁纸/滑条/超分与 SSA
   await expect(page.getByTestId("playground-stage")).toBeVisible()
   const canvas = page.locator('[data-testid="playground-stage"] canvas[data-liquid-glass]').first()
   await expect(canvas).toBeAttached()
+  // full-page glass canvas + adaptive ink tokens drive the whole page
+  await expect(page.locator("html")).toHaveAttribute("data-we-wallpaper", "on")
+  await expect(page.locator("html")).toHaveAttribute("data-we-ink", /dark|light/)
+  const fullPage = await page.evaluate(() => {
+    const stage = document.querySelector('[data-testid="playground-stage"]')!.getBoundingClientRect()
+    return {
+      w: Math.round(stage.width),
+      h: Math.round(stage.height),
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      pos: getComputedStyle(document.querySelector('[data-testid="playground-stage"]')!).position,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      fg: getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim(),
+    }
+  })
+  expect(fullPage.pos).toBe("fixed")
+  expect(fullPage.w).toBe(fullPage.vw)
+  expect(fullPage.h).toBe(fullPage.vh)
+  expect(fullPage.bodyBg).toBe("rgba(0, 0, 0, 0)")
+  expect(fullPage.fg.length).toBeGreaterThan(0)
   await expect(page.getByTestId("pg-fps-chip")).toBeVisible()
   await expect(page.getByTestId("pg-ink-decision")).toContainText("墨")
   await expect(page.getByTestId("pg-contrast")).toContainText(":1")

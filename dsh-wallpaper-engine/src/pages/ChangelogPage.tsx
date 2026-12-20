@@ -29,11 +29,15 @@ const RELEASES: ReleaseEntry[] = [
       "音域回响适配：垫片 wallpaperRegisterAudioListener + 父页面 128 bins 推送（宿主 /audio/stream SSE、getDisplayMedia 系统音频捕获、失败时合成谱兜底）",
       "网页壁纸自有属性面板（project.json 的 bool / slider / combo / color / text），支持音域回响自带明暗开关并给出玻璃 / 墨色极性说明",
       "壁纸库分页：每次只渲染 24 项缩略图（loading=lazy + decoding=async），提供「加载更多」，搜索 / 筛选 / 切换来源自动回到首屏",
+      "壁纸预览图：本机 WE 预览通过 CORS /we/preview 拉取并缓存为 blob 缩略图；本地上传的视频抽帧、scene.pkg/场景文件夹由 WebWallGL 首帧截图、网页读取 project.json preview 图，全部持久化在本机 IndexedDB",
+      "全网页壁纸：选中的壁纸（模拟画布 / 视频 / 网页 iframe / WebWallGL 场景 / 本地上传）固定铺满整个网页背景，页面头部、卡片、输入框切换为玻璃面板",
+      "自适应墨色：对壁纸 24×24 采样（lum / content / busy），由 liquid-glass-js 的 decideInk() + glassTokens() 选择玻璃极性与墨色并把 --background / --card / --foreground / --we-page-frost 等 token 写入全站 CSS 变量，目标 WCAG 7:1，支持手动锁定墨色",
     ],
     devItems: [
       "仓库新增 src/client/we-audio.js（createWebWallpaperBridge / detectYuyuScheme / resolveWallpaperScheme / paneModeForScheme / inkForScheme，YUYU_WALLPAPER_ID = 3747222633）与 4 项测试；仓库版本升至 1.1.0",
       "本地网页壁纸上传解析项目内 project.json 为 WebProp schema 并随 IndexedDB 记录保存，Service Worker 将默认属性注入 HTML 垫片",
-      "E2E 增至 12 条：覆盖网页属性与明暗开关、合成频谱驱动、大库 60 项分页加载、本地缓存刷新持久化与模拟宿主联动",
+      "E2E 增至 13 条：覆盖网页属性与明暗开关、合成频谱驱动、大库 60 项分页加载、本地缓存刷新持久化、模拟宿主联动、全网页壁纸/7:1 墨色切换与预览图缩略图",
+      "liquid-glass-js 站点演示页同步改为全网页液态玻璃画布 + 同一套自适应墨色页面主题（page-glass.ts）",
     ],
   },
   {

@@ -5,8 +5,8 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react"
+import { createPortal } from "react-dom"
 import { ImageUp, Pause, Play, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -25,18 +25,14 @@ import {
   PRESETS,
   SCALES,
   UPSCALE_MODES,
-  contrastRatio,
   createLiquidCanvas,
   createWebGpuCanvas,
-  decideInk,
-  flattenGlassTokens,
-  glassTokens,
   probeHardware,
   type InkSample,
   type LiquidRenderer,
   type RendererStats,
 } from "@/vendor/liquid-glass/index.js"
-import { useTheme } from "@/lib/theme"
+import { choosePageTheme, usePageGlassTheme } from "@/lib/page-glass"
 import { useMode } from "@/lib/mode"
 import { cn } from "@/lib/utils"
 
@@ -155,7 +151,6 @@ function ControlGroup({
 
 export function PlaygroundView() {
   const { isDev } = useMode()
-  const { theme } = useTheme()
   const [hw] = useState(() => probeHardware())
 
   const [params, setParams] = useState<SimParams>(DEFAULTS)
@@ -397,28 +392,20 @@ export function PlaygroundView() {
     return () => window.clearInterval(timer)
   }, [readyTick, pushLog])
 
-  /* ───────── adaptive ink card (real glassTokens / decideInk) ───────── */
+  /* ───────── adaptive ink: glassTokens / decideInk drive the whole page ───────── */
   const sampleLum = ink ? (ink.content ?? ink.lum) : 0.2
-  const autoDecision = decideInk(sampleLum, params.tint, params.veil, theme === "dark")
-  const inkPolarity: "dark" | "light" = inkLock === "auto" ? autoDecision.ink : inkLock
-  const tokens = useMemo(
-    () => flattenGlassTokens(glassTokens(params.tint, params.veil, inkPolarity, { force: theme }), theme),
-    [params.tint, params.veil, inkPolarity, theme],
+  const pageTheme = useMemo(
+    () => choosePageTheme({ lum: ink?.lum ?? 0.2, content: sampleLum, busy: ink?.busy ?? 0.05 }, { tint: params.tint, veil: params.veil, inkLock, target: 7 }),
+    [ink, sampleLum, params.tint, params.veil, inkLock],
   )
-  const cardBg = tokens["--dsw-alias-bg-base"] ?? "rgba(9,11,16,0.4)"
+  const autoDecision = pageTheme
+  const inkPolarity: "dark" | "light" = pageTheme.ink
+  const glassMode: "light" | "dark" = pageTheme.mode
+  const tokens = pageTheme.tokens
+  usePageGlassTheme(true, tokens, glassMode, inkPolarity)
+  const cardBg = tokens["--dsw-alias-card-fill"] ?? tokens["--dsw-alias-bg-base"] ?? "rgba(9,11,16,0.4)"
   const cardFg = tokens["--dsw-alias-label-primary"] ?? "#e8eaed"
-  const contrastText = useMemo(() => {
-    if (!ink) return "—"
-    const alphaMatch = /rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/.exec(cardBg)
-    const alpha = alphaMatch ? Number(alphaMatch[1]) : 0
-    const greyFromLum = (y: number) =>
-      255 * (y <= 0.0031308 ? y * 12.92 : 1.055 * Math.pow(y, 1 / 2.4) - 0.055)
-    const sampleGrey = greyFromLum(Math.min(1, Math.max(0, sampleLum)))
-    const glassGrey = theme === "dark" ? 11 : 253
-    const mixed = alpha * glassGrey + (1 - alpha) * sampleGrey
-    const inkRgb = inkPolarity === "dark" ? [12, 14, 20] : [246, 248, 252]
-    return `${contrastRatio(inkRgb, [mixed, mixed, mixed]).toFixed(1)}:1`
-  }, [ink, cardBg, sampleLum, theme, inkPolarity])
+  const contrastText = `${pageTheme.contrast.toFixed(1)}:1`
 
   /* ───────── control handlers ───────── */
   const onUpload = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -482,11 +469,20 @@ export function PlaygroundView() {
     pushLog("info", "恢复默认：blur=10 flow=0.9 sat=1.4 tint=0.55 veil=0.34 upscale=off msaa=1 fps=30")
   }
 
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const renderer = rendererRef.current
-    renderer?.setMouse(event.clientX, event.clientY)
-    renderer?.wake()
-  }
+  // Full-page canvas sits behind the UI: listen on the window for pointer ripples.
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const renderer = rendererRef.current
+      renderer?.setMouse(event.clientX, event.clientY)
+      renderer?.wake()
+    }
+    window.addEventListener("pointermove", onMove, { passive: true })
+    window.addEventListener("pointerdown", onMove, { passive: true })
+    return () => {
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerdown", onMove)
+    }
+  }, [])
 
   const budget = fps > 0 ? 1000 / fps : 16.7
   const totalMs = stats?.ms ?? 0
@@ -535,108 +531,100 @@ export function PlaygroundView() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* ───────── stage ───────── */}
-      <div
-        data-testid="playground-stage"
-        onPointerMove={onPointerMove}
-        onPointerDown={onPointerMove}
-        className="relative h-[440px] overflow-hidden rounded-2xl border border-border bg-[#0b0e14] sm:h-[540px]"
+      {/* ───────── full-page liquid glass canvas + glass now-playing bar ───────── */}
+      {createPortal(
+        <div data-testid="playground-stage" className="we-page-wallpaper" aria-label="全网页液态玻璃背景">
+          <div ref={stageRef} aria-hidden="true" className="absolute inset-0" />
+          {faulted ? (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14]/80 p-6 text-center text-sm text-white/80">
+              <div className="max-w-sm rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur">
+                <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[#22d3ee] uppercase">L5 ESCAPE HATCH</div>
+                WebGL2 上下文丢失：渲染器已冻结并切换到静态薄纱遮罩。刷新页面可重新创建上下文。
+              </div>
+            </div>
+          ) : null}
+          {unavailable && !faulted ? (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14] p-6 text-center text-sm text-white/80">
+              当前浏览器无法创建 WebGL2 上下文，交互演示不可用。
+            </div>
+          ) : null}
+        </div>,
+        document.body,
+      )}
+
+      <section
+        className="rounded-2xl border p-4 shadow-lg transition-colors duration-300 sm:p-5"
+        style={{
+          backgroundColor: cardBg,
+          color: cardFg,
+          borderColor: glassMode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(20,24,32,0.12)",
+        }}
       >
-        <div ref={stageRef} aria-hidden="true" className="absolute inset-0" />
-        {faulted ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14]/80 p-6 text-center text-sm text-white/80">
-            <div className="max-w-sm rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur">
-              <div className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[#22d3ee] uppercase">L5 ESCAPE HATCH</div>
-              WebGL2 上下文丢失：渲染器已冻结并切换到静态薄纱遮罩。刷新页面可重新创建上下文。
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="font-mono text-[10px] tracking-[0.16em] uppercase opacity-80">
+              LIQUID GLASS · FULL-PAGE ADAPTIVE INK
+            </span>
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">把一块会流动的玻璃放进任何网页</h2>
+            <p className="max-w-2xl text-[13px] leading-relaxed opacity-85">
+              整张网页现在就是液态玻璃画布：背景实时渲染在页面最底层，
+              <code className="font-mono text-[11px]">decideInk()</code> +{" "}
+              <code className="font-mono text-[11px]">glassTokens()</code>{" "}
+              按壁纸亮度自动切换墨色并把 token 写入全站 --background / --card / --foreground 等变量，移动指针可看到涟漪。
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div
+              data-testid="pg-fps-chip"
+              className="flex items-center gap-2 rounded-lg border border-current/20 bg-background/40 px-2.5 py-1.5 font-mono text-[10px] backdrop-blur"
+            >
+              <span className="opacity-70">FPS</span>
+              <b data-testid="pg-fps" className="min-w-[2ch] text-right tabular-nums">
+                {paused || measuredFps === null ? "—" : measuredFps.toFixed(0)}
+              </b>
+              <FpsSparkline samples={fpsHistory} budget={budget} width={92} height={28} />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="pg-pause"
+              aria-pressed={paused}
+              onClick={() => setPaused((v) => !v)}
+            >
+              {paused ? <Play /> : <Pause />}
+              {paused ? "恢复" : "暂停"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" data-testid="pg-reset" onClick={resetDefaults}>
+              <RotateCcw /> 恢复默认
+            </Button>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-current/15 pt-3 sm:grid-cols-4">
+          <div>
+            <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">墨色</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold" data-testid="pg-ink-decision">
+              {inkPolarity === "dark" ? "深色墨" : "浅色墨"}
             </div>
           </div>
-        ) : null}
-        {unavailable && !faulted ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0e14] p-6 text-center text-sm text-white/80">
-            当前浏览器无法创建 WebGL2 上下文，交互演示不可用。
+          <div>
+            <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">玻璃</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold">{glassMode === "dark" ? "深色玻璃" : "浅色玻璃"}</div>
           </div>
-        ) : null}
-
-        {/* live glass card driven by the library's real ink tokens */}
-        <div
-          className="pointer-events-none absolute top-4 left-4 z-10 w-[min(360px,calc(100%-2rem))] rounded-2xl border p-5 shadow-2xl transition-colors duration-300 sm:top-6 sm:left-6"
-          style={{
-            backgroundColor: cardBg,
-            color: cardFg,
-            borderColor: theme === "dark" ? "rgba(255,255,255,0.16)" : "rgba(20,24,32,0.12)",
-          }}
-        >
-          <span className="font-mono text-[10px] tracking-[0.16em] uppercase opacity-80">
-            LIQUID GLASS · ADAPTIVE INK
-          </span>
-          <h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">把一块会流动的玻璃放进任何网页</h2>
-          <p className="mt-2 text-[13px] leading-relaxed opacity-85">
-            文字颜色由 <code className="font-mono text-[11px]">decideInk()</code> 按 WCAG 对比度自动选择；
-            读数来自真实渲染器回调的壁纸采样。
-          </p>
-          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-current/15 pt-3">
-            <div>
-              <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">墨色</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold" data-testid="pg-ink-decision">
-                {inkPolarity === "dark" ? "深色墨" : "浅色墨"}
-              </div>
+          <div>
+            <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">对比度</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold" data-testid="pg-contrast">
+              {contrastText}
             </div>
-            <div>
-              <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">对比度</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold" data-testid="pg-contrast">
-                {contrastText}
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">采样</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold">
-                {ink ? ink.content.toFixed(2) : "—"}
-              </div>
+          </div>
+          <div>
+            <div className="font-mono text-[9px] tracking-[0.12em] uppercase opacity-60">采样 / 壁纸</div>
+            <div className="mt-0.5 truncate font-mono text-xs font-semibold">
+              {ink ? ink.content.toFixed(2) : "—"} · {wallpaper === "upload" ? uploadName || "upload" : wallpaper}
             </div>
           </div>
         </div>
-
-        {/* FPS chip */}
-        <div
-          data-testid="pg-fps-chip"
-          className="absolute top-3 right-3 z-10 flex items-center gap-2 rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 font-mono text-[10px] text-white/80 backdrop-blur"
-        >
-          <span>FPS</span>
-          <b data-testid="pg-fps" className="min-w-[2ch] text-right text-white tabular-nums">
-            {paused || measuredFps === null ? "—" : measuredFps.toFixed(0)}
-          </b>
-          <FpsSparkline samples={fpsHistory} budget={budget} width={92} height={28} />
-        </div>
-
-        <div className="absolute right-3 bottom-3 z-10 flex items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            data-testid="pg-pause"
-            aria-pressed={paused}
-            onClick={() => setPaused((v) => !v)}
-            className="bg-black/55 text-white hover:bg-black/70"
-          >
-            {paused ? <Play /> : <Pause />}
-            {paused ? "恢复" : "暂停"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            data-testid="pg-reset"
-            onClick={resetDefaults}
-            className="bg-black/55 text-white hover:bg-black/70"
-          >
-            <RotateCcw /> 恢复默认
-          </Button>
-        </div>
-
-        <span className="pointer-events-none absolute bottom-4 left-4 z-10 hidden font-mono text-[10px] tracking-[0.12em] text-white/55 uppercase sm:block">
-          {wallpaper === "upload" ? `upload · ${uploadName || "image"}` : `wallpaper · ${wallpaper}`} · move pointer for ripple
-        </span>
-      </div>
+      </section>
 
       {/* ───────── controls ───────── */}
       <div className="grid gap-4 lg:grid-cols-3">

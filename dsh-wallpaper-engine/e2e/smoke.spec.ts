@@ -25,6 +25,12 @@ function makePkg(sceneTitle: string): Buffer {
   return Buffer.concat([header, data])
 }
 
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+)
+
 function collectErrors(page: Page): string[] {
   const errors: string[] = []
   page.on("console", (msg) => {
@@ -245,6 +251,8 @@ test("本地上传与缓存：网页文件夹 / 场景文件夹 / scene.pkg / �
   await page.getByTestId("pg-upload-web-dir").setInputFiles(path.resolve(import.meta.dirname, "fixtures/web-wallpaper"))
   await expect(page.getByTestId("pg-upload-list")).toContainText("web-wallpaper")
   await expect(page.getByTestId("pg-iframe")).toBeVisible()
+  // project.json preview → cached local thumbnail
+  await expect(page.locator('[data-testid="pg-library"] img').first()).toHaveAttribute("src", /^blob:/)
   const frame = page.frameLocator('[data-testid="pg-iframe"]')
   await expect(frame.locator("#fixture-title")).toHaveText("Local Web Wallpaper OK")
   await expect(frame.locator("body")).toHaveAttribute("data-storage", "true")
@@ -376,6 +384,10 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
       await route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/html" }, body: "<!doctype html><h1>bridge web</h1>" })
       return
     }
+    if (url.pathname.endsWith("/we/preview")) {
+      await route.fulfill({ status: 200, headers: { ...cors, "content-type": "image/png" }, body: TINY_PNG })
+      return
+    }
     await route.fulfill({ status: 404, headers: cors, body: "not found" })
   })
 
@@ -395,6 +407,8 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
   await expect(page.getByTestId("pg-source").getByRole("button", { name: /本机 WE/ })).toContainText("(4)")
   await expect(page.getByTestId("pg-item-9001")).toBeVisible()
   await expect(page.getByTestId("pg-item-9002")).toBeVisible()
+  // real thumbnails are fetched via CORS /we/preview into blob URLs
+  await expect(page.getByTestId("pg-item-9001").locator("img")).toHaveAttribute("src", /^blob:/)
 
   // bridge video item renders a real <video> bound to /media
   await page.getByTestId("pg-item-9001").click()
@@ -488,4 +502,62 @@ test("本机大库分页：578 级列表只渲染首屏 24 项，按需加载更
   // filtering resets pagination to the first page
   await page.getByTestId("pg-search").fill("大库壁纸")
   await expect(page.getByTestId("pg-library-range")).toContainText("显示 24 / 60 项")
+})
+
+test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/glassTokens 驱动全站变量", async ({ page }) => {
+  await page.goto("/#/demo")
+  const html = page.locator("html")
+  await expect(html).toHaveAttribute("data-we-wallpaper", "on")
+  await expect(html).toHaveAttribute("data-we-ink", /dark|light/)
+  await expect(page.getByTestId("pg-page-wallpaper")).toBeVisible()
+  await expect(page.getByTestId("pg-ink-panel")).toBeVisible()
+  const layout = await page.evaluate(() => {
+    const layer = document.querySelector('[data-testid="pg-page-wallpaper"]')!.getBoundingClientRect()
+    const main = document.querySelector("main")!
+    const root = document.documentElement
+    return {
+      layer: [Math.round(layer.width), Math.round(layer.height)],
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      pos: getComputedStyle(document.querySelector('[data-testid="pg-page-wallpaper"]')!).position,
+      mainBg: getComputedStyle(main).backgroundColor,
+      fg: getComputedStyle(root).getPropertyValue("--foreground").trim(),
+      frost: getComputedStyle(root).getPropertyValue("--we-page-frost").trim(),
+    }
+  })
+  expect(layout.pos).toBe("fixed")
+  expect(layout.layer[0]).toBe(layout.vw)
+  expect(layout.layer[1]).toBe(layout.vh)
+  expect(layout.bodyBg).toBe("rgba(0, 0, 0, 0)")
+  expect(layout.mainBg).not.toBe("rgba(0, 0, 0, 0)")
+  expect(layout.fg.length).toBeGreaterThan(0)
+  expect(layout.frost).toMatch(/^rgba?\(/)
+
+  // dark-ish wallpaper (极光) → dark glass with light ink & target contrast
+  await expect(page.getByTestId("pg-ink-mode")).toHaveText("深色玻璃")
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("浅色墨")
+  const ratio = Number((await page.getByTestId("pg-contrast").textContent())!.split(":")[0])
+  expect(ratio).toBeGreaterThanOrEqual(7)
+  await expect(html).toHaveAttribute("data-we-ink", "light")
+
+  // bright wallpaper (纸墨山水) → light glass with dark ink, tokens flip the page
+  await page.getByTestId("pg-item-2481003").click()
+  await expect(page.getByTestId("pg-ink-mode")).toHaveText("浅色玻璃")
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("深色墨")
+  await expect(html).toHaveAttribute("data-we-ink", "dark")
+  const paperRatio = Number((await page.getByTestId("pg-contrast").textContent())!.split(":")[0])
+  expect(paperRatio).toBeGreaterThanOrEqual(7)
+
+  // manual ink lock overrides auto detection
+  await page.getByTestId("pg-ink-lock").click()
+  await page.getByRole("option", { name: "锁定浅色墨" }).click()
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("浅色墨")
+  await expect(page.getByTestId("pg-ink-mode")).toHaveText("深色玻璃")
+  await page.getByTestId("pg-ink-lock").click()
+  await page.getByRole("option", { name: "自动检测" }).click()
+  await expect(page.getByTestId("pg-ink-decision")).toHaveText("深色墨")
+
+  // demo thumbnails are present
+  await expect(page.getByTestId("pg-item-2481001").locator("img")).toHaveAttribute("src", /^data:image/)
 })
