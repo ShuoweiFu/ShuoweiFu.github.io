@@ -200,10 +200,18 @@ function HostGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
           <div key={key} className="flex flex-col gap-1">
             <span className="text-[10px] font-medium text-foreground/80">{label}</span>
             <div className="flex items-start gap-1.5">
-              <code className="min-w-0 flex-1 rounded bg-background/70 px-1.5 py-1 font-mono text-[10px] break-all text-foreground">
+              <code className="min-w-0 flex-1 rounded bg-background/70 px-2 py-1.5 font-mono text-[10.5px] leading-relaxed break-all text-foreground">
                 {cmd}
               </code>
-              <CopyButton text={cmd} variant="outline" size="xs" copyKey={key} label={`复制：${cmd}`} />
+              <CopyButton
+                text={cmd}
+                variant="outline"
+                size="xs"
+                copyKey={key}
+                label="复制命令"
+                showLabel={false}
+                className="shrink-0 px-1.5"
+              />
             </div>
           </div>
         ))}

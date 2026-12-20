@@ -317,6 +317,11 @@ test("WGC 本机桌面背景：经宿主 /capture 实时透出，失败自动回
   await expect(guide).toContainText("git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine")
   await expect(guide).toContainText("npm run host")
   await expect(guide).toContainText("target=foreground")
+  // command text must keep a readable width (icon-only copy button, no squeeze)
+  const cloneBox = await guide.locator("code", { hasText: "git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine" }).boundingBox()
+  expect(cloneBox).not.toBeNull()
+  expect(cloneBox!.width).toBeGreaterThan(180)
+  expect(cloneBox!.height).toBeLessThan(100)
   await expect(page.getByTestId("pg-wallpaper")).toContainText("极光")
 
   // first WGC host build (no target interface) is rejected with update instructions
