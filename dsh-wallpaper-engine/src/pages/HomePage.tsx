@@ -35,7 +35,7 @@ const SNIPPETS = [
     title: "独立 Node 宿主",
     code: `import { wallpaperHostRoutes } from "./src/host/routes.js";
 
-// npm run host → http://127.0.0.1:8787/wallpaper-engine/we
+// npm run host → http://127.0.0.1:18787/wallpaper-engine/we
 const routes = wallpaperHostRoutes({ basePath: "/wallpaper-engine" });
 // { kind, path, resource | handler } —— 与 DSH webServer.register 同契约
 

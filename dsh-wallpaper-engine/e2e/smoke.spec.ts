@@ -331,7 +331,7 @@ test("本地上传与缓存：网页文件夹 / 场景文件夹 / scene.pkg / �
 
 test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、真实 POST /we/apply", async ({ page }) => {
   let appliedId = ""
-  await page.route("http://127.0.0.1:8787/wallpaper-engine/**", async (route) => {
+  await page.route("http://127.0.0.1:18787/wallpaper-engine/**", async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const cors = {
@@ -393,7 +393,7 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
   await page.goto("/#/demo")
-  await expect(page.getByTestId("pg-bridge-url")).toHaveValue("http://127.0.0.1:8787/wallpaper-engine")
+  await expect(page.getByTestId("pg-bridge-url")).toHaveValue("http://127.0.0.1:18787/wallpaper-engine")
 
   // one-click copy for `npm run host` (and the master-folder alias)
   await page.getByTestId("pg-copy-host").getByRole("button").click()
@@ -412,14 +412,14 @@ test("本机 Wallpaper Engine 联动：连接本地宿主、读取实时库、�
 
   // bridge video item renders a real <video> bound to /media
   await page.getByTestId("pg-item-9001").click()
-  await expect(page.getByTestId("pg-video")).toHaveAttribute("src", /127\.0\.0\.1:8787\/wallpaper-engine\/media\?path=/)
+  await expect(page.getByTestId("pg-video")).toHaveAttribute("src", /127\.0\.0\.1:18787\/wallpaper-engine\/media\?path=/)
   await page.getByTestId("pg-apply").click()
   await expect.poll(() => appliedId).toBe("9001")
   await expect(page.getByTestId("pg-current")).toBeVisible()
 
   // bridge web item asks the host to mirror its folder and loads it in a sandboxed iframe
   await page.getByTestId("pg-item-9002").click()
-  await expect(page.getByTestId("pg-iframe")).toHaveAttribute("src", /127\.0\.0\.1:8787\/wallpaper-engine\/web\/index\.html/)
+  await expect(page.getByTestId("pg-iframe")).toHaveAttribute("src", /127\.0\.0\.1:18787\/wallpaper-engine\/web\/index\.html/)
   await expect(page.frameLocator('[data-testid="pg-iframe"]').locator("h1")).toHaveText("bridge web")
 
   // user click must open the system-audio picker immediately (never swallowed by the host helper)
@@ -491,7 +491,7 @@ test("本机大库分页：578 级列表只渲染首屏 24 项，按需加载更
     size: 1024 * 1024,
     tags: ["Library"],
   }))
-  await page.route("http://127.0.0.1:8787/wallpaper-engine/**", async (route) => {
+  await page.route("http://127.0.0.1:18787/wallpaper-engine/**", async (route) => {
     const url = new URL(route.request().url())
     const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" }
     if (route.request().method() === "OPTIONS") {

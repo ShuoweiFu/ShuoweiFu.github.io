@@ -14,7 +14,7 @@ export default function PlaygroundPage() {
           <>
             <b className="text-foreground">联动本机 Wallpaper Engine</b>：在本机运行{" "}
             <code className="font-mono text-xs">DSH-Wallpaper-Engine</code> 的 <code className="font-mono text-xs">npm run host</code>
-            （默认 http://127.0.0.1:8787/wallpaper-engine，已带 CORS），页面上方点「连接」即可读取真实 WE 库：视频走
+            （默认 http://127.0.0.1:18787/wallpaper-engine，已带 CORS），页面上方点「连接」即可读取真实 WE 库：视频走
             /media Range 流、场景由 WebWallGL 实时渲染、网页经 /web/open 沙箱镜像，并可真实 POST /we/apply 让 WE 切换壁纸。{" "}
             <b className="text-foreground">自定义上传</b>：视频、网页（单 HTML 或文件夹）、场景（scene.pkg 或含 scene.json
             的文件夹）写入本机 IndexedDB 持久缓存，刷新后仍在；网页与场景由 Service Worker 虚拟路径提供并用真实 WebWallGL

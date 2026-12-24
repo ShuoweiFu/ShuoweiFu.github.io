@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 /**
  * Collect console errors / uncaught exceptions for a clean-console assertion.
- * The demo proactively probes the optional local WGC host (127.0.0.1:8787);
+ * The demo proactively probes the optional local WGC host (127.0.0.1:18787);
  * a refused/CORS-blocked probe is expected when `npm run host` is not running.
  */
 function collectErrors(page: Page): string[] {

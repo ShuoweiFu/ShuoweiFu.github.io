@@ -150,7 +150,7 @@ const DEFAULT_WP: WpProps = {
 const MAX_PRESETS = 24
 const PAGE_SIZE = 24
 const YUYU_WALLPAPER_ID = "3747222633"
-const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8787/wallpaper-engine"
+const DEFAULT_BRIDGE_URL = "http://127.0.0.1:18787/wallpaper-engine"
 const BRIDGE_URL_KEY = "we-site-bridge-url"
 
 /** 音域回响 exposes its own light/dark switch as a boolean light|day|bright property. */
@@ -1526,6 +1526,17 @@ export function PlaygroundView() {
       return
     }
     if (!stored) return
+    // Migrate the old default port (8787 can fall inside a Windows excluded
+    // port block) to 18787 so returning visitors keep auto-connecting.
+    const migrated = stored.replace(/:8787(?=\/|$)/, ":18787")
+    if (migrated !== stored) {
+      stored = migrated
+      try {
+        window.localStorage.setItem(BRIDGE_URL_KEY, stored)
+      } catch {
+        /* storage may be blocked */
+      }
+    }
     setBridgeUrl(stored)
     void connectBridge({ baseUrl: stored, silent: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2059,7 +2070,7 @@ export function PlaygroundView() {
                 </span>
                 ，看到{" "}
                 <code className="rounded bg-background px-1 py-0.5 font-mono text-[11px] text-foreground">
-                  host on http://127.0.0.1:8787/wallpaper-engine
+                  host on http://127.0.0.1:18787/wallpaper-engine
                 </code>{" "}
                 后<b className="text-foreground">不要关那个黑窗口</b>。
               </li>
@@ -2071,7 +2082,7 @@ export function PlaygroundView() {
           <p className="text-[11.5px] leading-relaxed text-muted-foreground">
             为什么要这样？这个网页在浏览器里运行，出于安全不能自己打开你电脑上的程序或读取 Steam 文件夹；必须先在你电脑上启动一个“本机助手”（就是上面第
             2 步的 <code className="font-mono text-[11px]">npm run host</code>），网页再通过{" "}
-            <code className="font-mono text-[11px]">http://127.0.0.1:8787</code> 跟它说话。连接后看到的壁纸库、预览图、视频和场景都来自你电脑上真实的
+            <code className="font-mono text-[11px]">http://127.0.0.1:18787</code> 跟它说话。连接后看到的壁纸库、预览图、视频和场景都来自你电脑上真实的
             Wallpaper Engine。
           </p>
           <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -2119,12 +2130,12 @@ npm run host`}
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 想先确认助手真的在跑：新标签页打开{" "}
                 <a
-                  href="http://127.0.0.1:8787/wallpaper-engine/we"
+                  href="http://127.0.0.1:18787/wallpaper-engine/we"
                   target="_blank"
                   rel="noreferrer noopener"
                   className="font-mono text-accent-text underline-offset-2 hover:underline"
                 >
-                  http://127.0.0.1:8787/wallpaper-engine/we
+                  http://127.0.0.1:18787/wallpaper-engine/we
                 </a>
                 ，看到一大段 JSON（里面有 <code className="font-mono">"installed": true</code>）就说明正常。
               </p>
@@ -2145,11 +2156,11 @@ npm run host`}
               <p className="font-medium">连不上本机助手。</p>
               <p className="mt-1">
                 {/fetch|network|failed/i.test(bridge.error || "")
-                  ? "浏览器访问 http://127.0.0.1:8787 没有任何回应——最常见的原因是第 2 步的 npm run host 还没运行，或者那个黑窗口已经被关掉了。"
+                  ? "浏览器访问 http://127.0.0.1:18787 没有任何回应——最常见的原因是第 2 步的 npm run host 还没运行，或者那个黑窗口已经被关掉了。"
                   : `本机助手返回了错误：${bridge.error}`}
               </p>
               <p className="mt-1">
-                请重新按上面 3 步做一遍；如果你已经开着 npm run host，检查一下端口是不是 8787（被占用时可以换端口启动，再把上面的地址改成对应端口）。
+                请重新按上面 3 步做一遍；如果你已经开着 npm run host，检查一下端口是不是 18787（被占用时可以换端口启动，再把上面的地址改成对应端口）。
               </p>
             </div>
           ) : null}

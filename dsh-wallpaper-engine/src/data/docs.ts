@@ -42,7 +42,7 @@ export const DOC_SECTIONS: DocSection[] = [
         lang: "bash",
         title: "clone / test / standalone host",
         code:
-          "git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git\ncd DSH-Wallpaper-Engine\nnpm test          # 13 项 node:test 单元测试\nnpm run host      # 独立宿主：http://127.0.0.1:8787/wallpaper-engine/we",
+          "git clone https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git\ncd DSH-Wallpaper-Engine\nnpm test          # 13 项 node:test 单元测试\nnpm run host      # 独立宿主：http://127.0.0.1:18787/wallpaper-engine/we",
       },
       {
         kind: "p",
@@ -83,7 +83,7 @@ console.log(state.installed, state.current?.title, state.items.length);`,
         tone: "warn",
         title: "交互演示如何联动本机 / 上传本地壁纸",
         text:
-          "站点的 `#/demo` 提供两条真实链路：① 在本机运行 `DSH-Wallpaper-Engine` 的 `npm run host`（默认 `http://127.0.0.1:8787/wallpaper-engine`，宿主返回 CORS 头并应答 OPTIONS），在页面「连接本机 Wallpaper Engine」点连接即可读取真实 WE 库、预览视频 / WebWallGL 场景 / 网页沙箱镜像，并真实调用 `POST /we/apply`；② 直接上传视频、网页（单 HTML 或文件夹）、场景（scene.pkg 或含 scene.json 的文件夹），文件写入本机浏览器 IndexedDB（`dsh-we-local`）刷新后仍在，网页与场景通过 Service Worker 的 `./__local/` 虚拟路径由真实 WebWallGL 引擎加载。浏览器出于安全不能直接读取本机 Steam / 磁盘，所以本机联动需要这个本地宿主。",
+          "站点的 `#/demo` 提供两条真实链路：① 在本机运行 `DSH-Wallpaper-Engine` 的 `npm run host`（默认 `http://127.0.0.1:18787/wallpaper-engine`，宿主返回 CORS 头并应答 OPTIONS），在页面「连接本机 Wallpaper Engine」点连接即可读取真实 WE 库、预览视频 / WebWallGL 场景 / 网页沙箱镜像，并真实调用 `POST /we/apply`；② 直接上传视频、网页（单 HTML 或文件夹）、场景（scene.pkg 或含 scene.json 的文件夹），文件写入本机浏览器 IndexedDB（`dsh-we-local`）刷新后仍在，网页与场景通过 Service Worker 的 `./__local/` 虚拟路径由真实 WebWallGL 引擎加载。浏览器出于安全不能直接读取本机 Steam / 磁盘，所以本机联动需要这个本地宿主。",
       },
       {
         kind: "callout",
@@ -235,7 +235,7 @@ iframe.contentWindow.postMessage({ type: "applyUserProperties", properties: { ..
         code: `import { createWebWallpaperBridge, resolveWallpaperScheme } from "./src/client/we-audio.js";
 
 const bridge = createWebWallpaperBridge(iframe, {
-  baseUrl: "http://127.0.0.1:8787/wallpaper-engine",
+  baseUrl: "http://127.0.0.1:18787/wallpaper-engine",
   onState: (s) => console.log("audio", s.state, s.detail)
 });
 bridge.postProps({ isLight: true });       // 壁纸自有属性
@@ -374,7 +374,7 @@ const scheme = resolveWallpaperScheme({ id: "3747222633", props: { isLight: true
         kind: "code",
         lang: "bash",
         title: "standalone host",
-        code: "npm run host\n# GET http://127.0.0.1:8787/wallpaper-engine/we\n# GET http://127.0.0.1:8787/wallpaper-engine/wwgl/scenes\n# GET http://127.0.0.1:8787/wallpaper-engine/elysia",
+        code: "npm run host\n# GET http://127.0.0.1:18787/wallpaper-engine/we\n# GET http://127.0.0.1:18787/wallpaper-engine/wwgl/scenes\n# GET http://127.0.0.1:18787/wallpaper-engine/elysia",
       },
     ],
   },

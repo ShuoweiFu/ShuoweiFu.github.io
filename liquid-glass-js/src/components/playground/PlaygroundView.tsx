@@ -44,7 +44,7 @@ type FitId = "cover" | "contain" | "stretch" | "pixel"
 type WallpaperChoice = WallpaperId | "desktop"
 type DesktopStatus = "idle" | "connecting" | "live" | "error"
 
-const DEFAULT_HOST_URL = "http://127.0.0.1:8787/wallpaper-engine"
+const DEFAULT_HOST_URL = "http://127.0.0.1:18787/wallpaper-engine"
 const HOST_URL_KEY = "lgjs-host-url"
 
 interface SimParams {
@@ -157,7 +157,7 @@ function ControlGroup({
 
 function describeHostError(raw: string): string {
   if (/Failed to fetch|NetworkError|Load failed|ERR_/i.test(raw)) {
-    return "浏览器连不到本机宿主（127.0.0.1:8787）：宿主没有启动、端口不对，或者浏览器拦截了本地网络访问。"
+    return "浏览器连不到本机宿主（127.0.0.1:18787）：宿主没有启动、端口不对，或者浏览器拦截了本地网络访问。"
   }
   if (/HTTP 404/.test(raw)) {
     return "宿主有响应，但版本太旧、没有 /capture 路由；请更新 DSH-Wallpaper-Engine 后重启 npm run host。"
@@ -220,11 +220,11 @@ function HostGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
           <code className="font-mono">git pull</code> 更新到包含 <code className="font-mono">/capture</code> 路由的新版再重启{" "}
           <code className="font-mono">npm run host</code>（证书报错可改用{" "}
           <code className="font-mono">git -c http.sslVerify=false pull</code>）。终端出现{" "}
-          <code className="font-mono">host on http://127.0.0.1:8787/wallpaper-engine</code> 就是启动成功，<b>窗口不要关</b>。
+          <code className="font-mono">host on http://127.0.0.1:18787/wallpaper-engine</code> 就是启动成功，<b>窗口不要关</b>。
         </p>
         <p>
           然后回到本页点「重新连接」或「重试 WGC 桌面」。浏览器第一次会问是否允许访问本地网络，必须点<b>允许</b>；地址不对可在输入框里改（默认{" "}
-          <code className="font-mono">http://127.0.0.1:8787/wallpaper-engine</code>）。
+          <code className="font-mono">http://127.0.0.1:18787/wallpaper-engine</code>）。
         </p>
         <p>
           宿主用 WGC 捕获桌面，并把位于<b>当前前台窗口下方的其他窗口</b>一起合成透出，所以在浏览器里看到的是「桌面 + 浏览器后面的窗口」。接口支持{" "}
@@ -236,7 +236,7 @@ function HostGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
         <p>
           连不上时：<code className="font-mono">Failed to fetch</code> = 宿主没启动、端口不对或浏览器拦截了本地网络；
           <code className="font-mono">/capture/state HTTP 404</code> = 宿主还是旧版（没有 <code className="font-mono">/capture</code>）；
-          如果页面提示「宿主版本过旧 / 没有 target 接口」，说明 8787 上跑的还是旧进程，<code className="font-mono">git pull</code> 后把原来的{" "}
+          如果页面提示「宿主版本过旧 / 没有 target 接口」，说明 18787 上跑的还是旧进程，<code className="font-mono">git pull</code> 后把原来的{" "}
           <code className="font-mono">npm run host</code> 停掉再重启即可。连不上会自动回退到自绘壁纸 / 上传图片，不影响其他功能。
         </p>
       </div>
@@ -254,7 +254,13 @@ export function PlaygroundView() {
   const [wallpaper, setWallpaper] = useState<WallpaperChoice>("desktop")
   const [hostUrl, setHostUrl] = useState(() => {
     try {
-      return window.localStorage.getItem(HOST_URL_KEY) || DEFAULT_HOST_URL
+      const stored = window.localStorage.getItem(HOST_URL_KEY) || ""
+      if (!stored) return DEFAULT_HOST_URL
+      // Migrate the old default port (8787 can fall inside a Windows excluded
+      // port block) to 18787 so returning visitors keep auto-connecting.
+      const migrated = stored.replace(/:8787(?=\/|$)/, ":18787")
+      if (migrated !== stored) window.localStorage.setItem(HOST_URL_KEY, migrated)
+      return migrated
     } catch {
       return DEFAULT_HOST_URL
     }
