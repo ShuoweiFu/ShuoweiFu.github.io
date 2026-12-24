@@ -1,8 +1,6 @@
-import { useState } from "react"
-import { Check, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Reveal } from "@/components/common/Reveal"
-import { MonoLabel, PageHeader, SectionHeading } from "@/components/common/typography"
+import { PageHeader, SectionHeading } from "@/components/common/typography"
 import { DevExportButton } from "@/components/lab/DevExportButton"
 import { FrameGuardLab } from "@/components/lab/FrameGuardLab"
 import { FrostSplitLab } from "@/components/lab/FrostSplitLab"
@@ -11,7 +9,6 @@ import { InkLab } from "@/components/lab/InkLab"
 import { SsaaLab } from "@/components/lab/SsaaLab"
 import { BACKEND_COMPARE } from "@/data/site"
 import { useMode } from "@/lib/mode"
-import { cn } from "@/lib/utils"
 
 const EXPERIMENT_LINKS = [
   { id: "ink", index: "01", title: "自适应墨色" },
@@ -20,106 +17,6 @@ const EXPERIMENT_LINKS = [
   { id: "fsr1", index: "04", title: "超分（FSR1）原理" },
   { id: "ssaa", index: "05", title: "真实超分与 SSAA" },
 ]
-
-interface QuizQuestion {
-  id: string
-  question: string
-  options: string[]
-  answer: number
-  explain: string
-}
-
-const QUIZ: QuizQuestion[] = [
-  {
-    id: "ink",
-    question: "背景亮度 L = 0.50 时，decideInk() 应选择哪种文字？",
-    options: ["深色字", "浅色字"],
-    answer: 0,
-    explain: "黑字对比度 (0.50 + 0.05) / 0.05 = 11:1；白字对比度 1.05 / 0.55 ≈ 1.9:1，所以选深色墨。",
-  },
-  {
-    id: "ssaa",
-    question: "liquid-glass-js 里的「SSAA 4×4」是怎么实现的？",
-    options: [
-      "WebGL2 硬件 MSAA 扩展 4×",
-      "内部 4× 渲染，boxDown() 对精确 4×4 texel 块做 16 点平均",
-      "先 FSR1 放大 4 倍再锐化",
-      "四次双线性采样取平均",
-    ],
-    answer: 1,
-    explain: "实现沿用 SSAA：src/upscale.js 的 boxDown() 在 ratio ≥ 3 时对 16 个源 texel 求平均，而不是硬件 MSAA。",
-  },
-  {
-    id: "fsr1",
-    question: "FSR1 超分由哪两段组成？",
-    options: ["双线性 + Lanczos", "12-tap EASU + RCAS", "棋盘混合 + TAA", "纯双线性一次采样"],
-    answer: 1,
-    explain: "src/upscale.js 是 AMD FidelityFX FSR1 的 MIT 许可移植：12-tap EASU 放大 + RCAS（uSharp = 0.8）锐化。",
-  },
-]
-
-function MiniQuiz() {
-  const [picked, setPicked] = useState<Record<string, number>>({})
-  return (
-    <div className="flex flex-col gap-4" data-testid="lab-quiz">
-      {QUIZ.map((q) => {
-        const choice = picked[q.id]
-        const answered = choice !== undefined
-        const correct = answered && choice === q.answer
-        return (
-          <fieldset key={q.id} className="rounded-xl border border-border bg-card p-4">
-            <legend className="px-1 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
-              Q · {q.id}
-            </legend>
-            <p className="mb-3 text-sm font-medium">{q.question}</p>
-            <div className="flex flex-wrap gap-2">
-              {q.options.map((option, i) => {
-                const isChoice = choice === i
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setPicked((prev) => ({ ...prev, [q.id]: i }))}
-                    aria-pressed={isChoice}
-                    className={cn(
-                      "rounded-lg border px-3 py-1.5 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                      isChoice
-                        ? correct
-                          ? "border-accent bg-accent/10 text-accent-text"
-                          : "border-destructive bg-destructive/10 text-destructive"
-                        : "border-border text-muted-foreground hover:border-accent/40 hover:text-foreground",
-                    )}
-                  >
-                    {option}
-                  </button>
-                )
-              })}
-            </div>
-            {answered ? (
-              <p
-                className={cn(
-                  "mt-3 flex items-start gap-1.5 text-xs leading-relaxed",
-                  correct ? "text-accent-text" : "text-destructive",
-                )}
-                role="status"
-              >
-                {correct ? (
-                  <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <X className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {correct ? "正确。" : `再想想——正确答案是「${q.options[q.answer]}」。`}
-                  {q.explain}
-                </span>
-              </p>
-            ) : null}
-          </fieldset>
-        )
-      })}
-    </div>
-  )
-}
 
 function scrollToExperiment(id: string) {
   const el = document.getElementById(`exp-${id}`)
@@ -180,17 +77,17 @@ export default function LabPage() {
           </Reveal>
         </div>
 
-        {/* Bonus: backend comparison + quiz */}
+        {/* Bonus: backend comparison */}
         <section className="mt-16 border-t border-border pt-12" aria-labelledby="bonus-title">
           <Reveal>
             <SectionHeading
-              mono="BONUS / BACKENDS + QUIZ"
-              title="加分项：双后端能力对比与数学小测验"
-              description="WebGL2 与 WebGPU 暴露同一组基础接口，但内部实现、异常路径与省电能力不同；下面三题检查你有没有把前面的原理实验真正看懂。"
+              mono="BONUS / BACKENDS"
+              title="加分项：双后端能力对比"
+              description="WebGL2 与 WebGPU 暴露同一组基础接口，但内部实现、异常路径与省电能力不同。"
             />
           </Reveal>
 
-          <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+          <div className="mt-8 max-w-4xl">
             <Reveal>
               <div className="overflow-x-auto rounded-xl border border-border bg-card">
                 <table className="w-full min-w-[560px] border-collapse text-left text-sm">
@@ -218,13 +115,6 @@ export default function LabPage() {
               <p className="mt-3 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
                 来源：src/webgl.js · src/webgpu.js · src/renderer.js · src/config.js。
               </p>
-            </Reveal>
-
-            <Reveal delay={0.05}>
-              <div className="flex flex-col gap-3">
-                <MonoLabel>QUIZ / 墨色 · SSAA · 超分</MonoLabel>
-                <MiniQuiz />
-              </div>
             </Reveal>
           </div>
         </section>
