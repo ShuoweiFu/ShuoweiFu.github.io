@@ -2525,7 +2525,7 @@ npm run host`}
             size="sm"
           />
           <div
-            className="scrollbar-thin grid max-h-[min(72vh,760px)] grid-cols-1 gap-3 overflow-y-auto pr-1.5 sm:grid-cols-2"
+            className="scrollbar-thin grid max-h-[min(72vh,760px)] auto-rows-max grid-cols-1 content-start gap-3 overflow-y-auto pr-1.5 sm:grid-cols-2"
             data-testid="pg-library"
           >
             {visibleEntries.map((entry) => {

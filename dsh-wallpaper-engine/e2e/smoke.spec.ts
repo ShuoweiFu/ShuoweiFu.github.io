@@ -606,17 +606,34 @@ test("全网页壁纸与自适应墨色：选中壁纸铺满整页，decideInk/g
   await expect(demoImg).toHaveAttribute("src", /^data:image/)
   const thumbBox = (await demoImg.boundingBox())!
   expect(thumbBox.height).toBeGreaterThan(140)
+  // The card (grid row) must not be squashed by the scroll container's max-height:
+  // thumbnail + meta both stay inside the card, and the card is at least as tall as the thumb.
+  const cardMetrics = await page.getByTestId("pg-item-2481001").evaluate((card) => {
+    const r = card.getBoundingClientRect()
+    const img = card.querySelector("img")!.getBoundingClientRect()
+    const meta = card.lastElementChild!.getBoundingClientRect()
+    return { cardH: r.height, cardW: r.width, imgBottom: img.bottom, metaBottom: meta.bottom, cardBottom: r.bottom, overflowY: getComputedStyle(card).overflowY }
+  })
+  expect(cardMetrics.cardH).toBeGreaterThan(170)
+  expect(cardMetrics.imgBottom).toBeLessThanOrEqual(cardMetrics.cardBottom + 1)
+  expect(cardMetrics.metaBottom).toBeLessThanOrEqual(cardMetrics.cardBottom + 1)
   const library = await page.getByTestId("pg-library").evaluate((el) => {
     const style = getComputedStyle(el)
     return {
       columns: style.gridTemplateColumns.split(" ").filter(Boolean).length,
       overflowY: style.overflowY,
       maxHeight: parseFloat(style.maxHeight),
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      autoRows: style.gridAutoRows,
     }
   })
   expect(library.columns).toBe(2)
   expect(library.overflowY).toBe("auto")
   expect(library.maxHeight).toBeGreaterThan(300)
+  expect(library.autoRows).toBe("max-content")
+  // content really scrolls inside the capped area instead of shrinking cards
+  expect(library.scrollHeight).toBeGreaterThan(library.clientHeight)
 
   // hide UI: only the full-page wallpaper remains, restore via button or Esc
   await page.getByTestId("pg-hide-ui").click()
